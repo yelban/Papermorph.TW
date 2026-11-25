@@ -144,3 +144,11 @@ main#contents { padding-bottom: 80px; }
 }
 :root:lang(ar) :is(.kicker, .meta, h1, .unit h2 .label) { letter-spacing: 0; }
 [dir="rtl"] .btn.go svg { transform: scaleX(-1); }   /* "open" points the way the page reads */
+/* Traditional Chinese (Taiwan): offline-safe Kai/handwriting stack for prose & titles, crisp sans-serif for controls.
+   Same specificity as :root so a book's own <style> still wins. */
+:root:where(:lang(zh-Hant), :lang(zh-TW)) {
+  --ui: "LXGW WenKai TC", "Iansui", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  --book: "LXGW WenKai TC", "Iansui", "Songti TC", "Noto Serif TC", "PMingLiU", serif;
+  --ui-sans: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+}
+:root:where(:lang(zh-Hant), :lang(zh-TW)) :is(.btn, .prog, .top .back) { font-family: var(--ui-sans); }

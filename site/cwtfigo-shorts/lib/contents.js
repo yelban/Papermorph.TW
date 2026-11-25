@@ -45,6 +45,16 @@ const Contents = (() => {
       refsLead: '课程中引用的全部作品。每个链接会在新标签页中打开该作品的 DOI 或图书馆记录；没有可靠在线记录的作品不附链接。',
       refsCount: '课程中引用了 {n} 部作品', refsAllLinked: '，均链接到来源', refsSomeLinked: '，其中 {n} 部链接到来源',
     },
+    'zh-tw': {
+      open: '開啟這本書', toCover: '返回封面', resume: '繼續 · 第 {n} 章', unit: '第 {n} 單元', minutes: '{n} 分鐘',
+      meta: '{chapters}{samples}，{units}，有配音', metaChapters: '{n} 章', metaUnits: '{n} 個單元',
+      metaSamples: ' + {n} 個範例章', samples: '範例章，另一種風格',
+      chapterCount: '{n} 章', finished: '已完成 {done} / {n}',
+      doneMark: '✓ 已完成 · ', lastMark: ' · 上次開啟',
+      references: '參考文獻', viewAll: '查看全部 →', backToContents: '← 目錄',
+      refsLead: '課程中引用的全部作品。每個連結會在新分頁中開啟該作品的 DOI 或圖書館紀錄；沒有可靠線上紀錄的作品不附連結。',
+      refsCount: '課程中引用了 {n} 部作品', refsAllLinked: '，均連結到來源', refsSomeLinked: '，其中 {n} 部連結到來源',
+    },
     ja: {
       open: '本を開く', toCover: '表紙に戻る', resume: '続きから · 第{n}章', unit: '単元 {n}', minutes: '{n}分',
       meta: '{chapters}{samples}、{units}、音声つき', metaChapters: '{n}章', metaUnits: '{n}単元',
@@ -74,11 +84,17 @@ const Contents = (() => {
     },
   };
   // the same lookup as translate() in engine.js (the two pages never load each other's file): keep them in step
-  const LANGUAGE = (document.documentElement.lang || 'en').toLowerCase().split('-')[0];
+  const LANG_TAG = (document.documentElement.lang || 'en').trim().toLowerCase().replace(/_/g, '-');
+  const LANG_BASE = LANG_TAG.split('-')[0];
+  const LANG_CHAIN = [
+    LANG_TAG,
+    ...(/^zh-(?:hant|tw|hk|mo)(?:-|$)/.test(LANG_TAG) ? ['zh-tw'] : []),
+    LANG_BASE,
+  ];
   // right-to-left interface languages, as RTL_LANGUAGES in engine.js: keep them in step
-  if (!document.documentElement.dir && ['ar', 'he', 'fa', 'ur'].includes(LANGUAGE)) document.documentElement.dir = 'rtl';
+  if (!document.documentElement.dir && ['ar', 'he', 'fa', 'ur'].includes(LANG_BASE)) document.documentElement.dir = 'rtl';
   function translate(key, vars = {}) {
-    const language = TRANSLATIONS[LANGUAGE]?.[key] !== undefined ? LANGUAGE : 'en';
+    const language = LANG_CHAIN.find(l => TRANSLATIONS[l]?.[key] !== undefined) || 'en';
     let text = TRANSLATIONS[language][key] ?? key;
     if (typeof text === 'object') {
       let rules;
