@@ -358,6 +358,11 @@ def write_atomic(path, text):
         tmp.unlink(missing_ok=True)
 
 
+def is_foreign_voice(voice: str, src) -> bool:
+    """True when a voice's primary language differs from narration.<lang>.json's primary language."""
+    return "-" in voice and voice.split("-")[0].lower() != Path(src).stem.split(".")[-1].split("-")[0].lower()
+
+
 async def main(src, out_dir):
     spec = json.loads(Path(src).read_text(encoding="utf-8-sig"))
     out_dir = Path(out_dir)
@@ -426,7 +431,7 @@ async def main(src, out_dir):
                 entry["af"] = af
             # a line in another language than the book's (its voice's locale differs): the page shows its subtitle even
             # with captions off, as films do with foreign dialogue
-            if sub and "-" in voice and voice.split("-")[0].lower() != Path(src).stem.split(".")[-1].lower():
+            if sub and is_foreign_voice(voice, src):
                 entry["forced"] = True
             if tmp:
                 tmp.replace(mp3)

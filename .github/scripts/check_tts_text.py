@@ -7,6 +7,8 @@ The spoken words a voice would return are written out by hand here, so the check
 """
 import ast
 import importlib.util
+import pathlib
+import re
 import sys
 import unicodedata
 from pathlib import Path
@@ -104,6 +106,48 @@ check("Arabic separators", tts.misread_numbers("الثمن ١٬٠٠٠ و١٫٥ �
 check("Arabic separators that make no one number", tts.misread_numbers("١،٠٠٠،٥ و١٬٠٠٠٬٥ و١٬٠٠٠٫٥ و١٬٠٠٠،٠٠٠ و١٬٠٠٠،٥"),
       [("١،٠٠٠،٥", None), ("١٬٠٠٠٬٥", None), ("١٬٠٠٠٫٥", "١٠٠٠.٥"), ("١٬٠٠٠،٠٠٠", None), ("١٬٠٠٠،٥", "١٠٠٠.٥")])
 check("srt: a line the author marked", srt["rtl_marked"]("\u200fقال ذلك\n\u200eNewton قال ذلك", True), "\u200fقال ذلك\n\u200eNewton قال ذلك")
+
+# BCP-47 language tags (zh-TW, zh-Hant-TW): tts.py forced-subtitle detection and eleven.py narration filename parsing.
+check("tts foreign voice: zh-TW voice in narration.zh-TW.json",
+      tts.is_foreign_voice("zh-TW-HsiaoChenNeural", "content/demo/ch01/narration.zh-TW.json"), False)
+check("tts foreign voice: zh-TW voice in narration.zh-Hant-TW.json",
+      tts.is_foreign_voice("zh-TW-HsiaoChenNeural", "content/demo/ch01/narration.zh-Hant-TW.json"), False)
+check("tts foreign voice: en-US voice in narration.zh-TW.json",
+      tts.is_foreign_voice("en-US-AndrewNeural", "content/demo/ch01/narration.zh-TW.json"), True)
+check("tts foreign voice: ja-JP voice in narration.zh-TW.json",
+      tts.is_foreign_voice("ja-JP-KeitaNeural", "content/demo/ch01/narration.zh-TW.json"), True)
+check("tts foreign voice: zh-CN voice in narration.en.json",
+      tts.is_foreign_voice("zh-CN-YunxiNeural", "content/demo/ch01/narration.en.json"), True)
+
+eleven_src = (ROOT / ".claude/skills/papermorph/scripts/eleven.py").read_text(encoding="utf-8")
+eleven_nodes = [n for n in ast.parse(eleven_src).body
+                if (isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "LANG_RE" for t in n.targets))
+                or (isinstance(n, ast.FunctionDef) and n.name == "narration_language")]
+eleven_ns = {"re": re, "pathlib": pathlib, "sys": sys}
+exec(compile(ast.Module(body=eleven_nodes, type_ignores=[]), "eleven.py", "exec"), eleven_ns)
+check("eleven: narration_language helper found", "narration_language" in eleven_ns, True)
+for path, want in [
+    ("content/demo/ch01/narration.en.json", ("en", "en")),
+    ("content/demo/ch01/narration.zh.json", ("zh", "zh")),
+    ("content/demo/ch01/narration.zh-TW.json", ("zh-TW", "zh")),
+    ("content/demo/ch01/narration.zh-Hant-TW.json", ("zh-Hant-TW", "zh")),
+]:
+    check(f"eleven filename: {path}", eleven_ns["narration_language"](path), want)
+for bad in ("content/demo/ch01/narration.json", "content/demo/ch01/narration.zh-.json"):
+    try:
+        eleven_ns["narration_language"](bad)
+        failures.append(f"eleven filename: {bad!r} should exit")
+    except SystemExit:
+        pass
+
+nb_spec = importlib.util.spec_from_file_location("new_book", ROOT / ".claude/skills/papermorph/scripts/new_book.py")
+new_book = importlib.util.module_from_spec(nb_spec)
+nb_spec.loader.exec_module(new_book)
+for lang, want in [
+    ("zh-TW", "zh-TW-HsiaoChenNeural"), ("zh-Hant", "zh-TW-HsiaoChenNeural"),
+    ("zh-Hant-TW", "zh-TW-HsiaoChenNeural"), ("zh", "zh-CN-YunxiNeural"), ("zh-CN", "zh-CN-YunxiNeural"),
+]:
+    check(f"new_book voice_for({lang!r})", new_book.voice_for(lang), want)
 
 if failures:
     print("\n".join(failures))

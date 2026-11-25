@@ -278,7 +278,7 @@ def lint_chapter(ch, content, out):
         if not (ch / f).exists():
             err('sound', f'{kind}() names {f}, which is missing' + (' (make it with sfx.py)' if kind == 'sfx' else ''))
     # beats, audio, marks
-    lang = (re.search(r"""language:\s*['"](\w+)['"]""", inline) or [None, 'en'])[1]
+    lang = (re.search(r"""language:\s*['"]([A-Za-z0-9-]+)['"]""", inline) or [None, 'en'])[1]
     tpath = ch / 'audio' / lang / 'timings.js'
     starts = [(m.start(), m.group(1)) for m in BEAT.finditer(inline)]
     ids = [b for _, b in starts]

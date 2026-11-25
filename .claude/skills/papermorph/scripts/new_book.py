@@ -34,12 +34,23 @@ PB, DK, SK, MK, SC, EK = T / 'picture-book', T / 'documentary', T / 'shorts', T 
 RTL = {'ar', 'he', 'fa', 'ur'}
 # A one-language Edge voice for the book's language, written into the narration file and style.json in place of the
 # kit's English one (core/sound.md, Voices); a language not listed keeps the English voice, and the output says so.
-VOICES = {'ar': 'ar-SA-HamedNeural', 'ru': 'ru-RU-DmitryNeural', 'zh': 'zh-CN-YunxiNeural', 'ja': 'ja-JP-KeitaNeural',
+VOICES = {'ar': 'ar-SA-HamedNeural', 'ru': 'ru-RU-DmitryNeural', 'zh': 'zh-CN-YunxiNeural',
+          'zh-tw': 'zh-TW-HsiaoChenNeural', 'zh-hant': 'zh-TW-HsiaoChenNeural', 'ja': 'ja-JP-KeitaNeural',
           'de': 'de-DE-ConradNeural', 'fr': 'fr-FR-HenriNeural', 'es': 'es-ES-AlvaroNeural'}
 
 
 def base(lang: str) -> str:
     return lang.lower().split('-')[0]
+
+
+def voice_for(lang: str):
+    """Best default Edge voice for a BCP-47 language tag (exact tag, Traditional Chinese fallback, then primary subtag)."""
+    tag = lang.strip().lower().replace('_', '-')
+    if tag in VOICES:
+        return VOICES[tag]
+    if re.match(r'^zh-(?:hant|tw|hk|mo)(?:-|$)', tag):
+        return VOICES['zh-tw']
+    return VOICES.get(base(tag))
 
 
 def with_lang(html: str, lang: str) -> str:
@@ -49,7 +60,7 @@ def with_lang(html: str, lang: str) -> str:
 
 def set_voice(narration: Path, style: Path, lang: str, fresh_style: bool):
     """The book's language in the narration file (its voice) and in a style.json just copied (language and voice)."""
-    voice = VOICES.get(base(lang))
+    voice = voice_for(lang)
     n = json.loads(narration.read_text(encoding='utf-8'))
     if voice and n.get('engine', 'edge') == 'edge':
         n['voice'] = voice
@@ -67,7 +78,7 @@ def set_voice(narration: Path, style: Path, lang: str, fresh_style: bool):
 def style_language(style: Path, lang: str, fresh_style: bool):
     """The book's language and its voice (when VOICES has one and the kit's style.json names one) in a style.json
     just copied; a style.json the book already had is left as it is."""
-    voice = VOICES.get(base(lang))
+    voice = voice_for(lang)
     if fresh_style:
         s = re.sub(r'("language":\s*)"en"', rf'\1"{lang}"', style.read_text(encoding='utf-8'), count=1)
         if voice:
@@ -223,7 +234,7 @@ def explore(a, root, ch, site, work, content):
     fresh_style = not (work / 'style.json').exists()
     if fresh_style:
         copy(EK / 'style.json', work / 'style.json')
-    nar_file, voice = content / f'narration.{a.lang}.json', VOICES.get(base(a.lang))
+    nar_file, voice = content / f'narration.{a.lang}.json', voice_for(a.lang)
     if a.lang != 'en':
         style_language(work / 'style.json', a.lang, fresh_style)
         if nar_file.exists():
