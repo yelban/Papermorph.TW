@@ -56,20 +56,84 @@ python3 SKILL/scripts/tts.py content/<book>/ch01/narration.zh-TW.json site/<book
 ## 繁體中文字型與手寫數學風
 
 - **引擎離線預設**：`engine.css` 與 `contents.css` 在 `<html lang="zh-TW">` / `zh-Hant` 下不發外部請求，預設優先採用本機的「霞鶩文楷 TC」（`LXGW WenKai TC`）與「芫荽」（`Iansui`），未安裝時退回系統繁中字型（內文 `"PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif`；封面與完成頁標題 `"Songti TC", "Noto Serif TC", "PMingLiU", serif`）。按鈕、作答選項與 `<kbd>` 等控制項維持清晰黑體，確保小字與觸控標籤易讀。
-- **單本書客製化（`site/<book>/lib/book.css`）**：`engine.py` 同步引擎時會保留各書的 `lib/book.css`。
-  - **粉筆手寫數學風**（本機已裝清松手寫體 2 `JasonHandwriting2` 時，讓舞台公式與作答欄呈現手寫數字，符號自動退回數學字型）：
+- **單本書客製化（`site/<book>/lib/book.css`）**：`engine.py` 同步引擎時會保留各書的 `lib/book.css` 與 `lib/fonts/`。`book.css` 在 `engine.css` 前載入，覆寫標題時使用 `:root .cover-t, :root .fin .prompt` 即可勝過引擎預設；書本封面與目錄頁（`site/<book>/index.html`）則在 `<link rel="stylesheet" href="lib/contents.css">` 之後加 `<style>` 覆寫 `--book` 與 `--ui`。源泉圓體 TW 同時列出 `"GenSenRounded2 TW R"` 與 `"GenSenRounded2 TW"`，可相容不同作業系統與瀏覽器的字型家族名稱解析。
 
-    ```css
-    :root {
-      --math-font: "JasonHandwriting2", "LXGW WenKai TC", "STIX Two Text", "Cambria Math", serif;
-    }
-    ```
+  1. **標題「源泉圓體 TW」＋內文與字幕「霞鶩文楷 TC」**（`site/<book>/lib/book.css`）：
 
-  - **線上 Web Font 載入**（若該書預設線上閱讀，希望無安裝字型的讀者也能看到霞鶩文楷 TC 或芫荽，可寫在該書自己的 `lib/book.css` 頂端，不放進共用 `engine.css` 以保持引擎離線可用）：
+     ```css
+     :root {
+       --ui: "LXGW WenKai TC", "Iansui", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+     }
+     :root .cover-t,
+     :root .fin .prompt {
+       font-family: "GenSenRounded2 TW R", "GenSenRounded2 TW", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+     }
+     ```
+
+     若 `index.html` 封面與章節目錄也要同款配對，於 `<head>` 尾端加上：
+
+     ```html
+     <style>
+     :root {
+       --book: "GenSenRounded2 TW R", "GenSenRounded2 TW", "PingFang TC", "Noto Sans TC", sans-serif;
+       --ui: "LXGW WenKai TC", "Iansui", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+     }
+     </style>
+     ```
+
+  2. **全書統一「源泉圓體 TW」**（標題、內文、字幕與按鈕一致使用圓體，適合低年級或繪本；`site/<book>/lib/book.css`）：
+
+     ```css
+     :root {
+       --ui: "GenSenRounded2 TW R", "GenSenRounded2 TW", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+       --ui-sans: "GenSenRounded2 TW R", "GenSenRounded2 TW", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+     }
+     :root .cover-t,
+     :root .fin .prompt {
+       font-family: "GenSenRounded2 TW R", "GenSenRounded2 TW", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+     }
+     ```
+
+     對應 `index.html` `<style>` 可將 `--book`、`--ui`、`--ui-sans` 均設為同一組源泉圓體字型棧。
+
+  3. **粉筆手寫數學風**（本機已裝清松手寫體 2 `JasonHandwriting2` 時，讓舞台公式與作答欄呈現手寫數字，符號自動退回數學字型；可與上面任一組內文字型並用）：
+
+     ```css
+     :root {
+       --math-font: "JasonHandwriting2", "LXGW WenKai TC", "STIX Two Text", "Cambria Math", serif;
+     }
+     ```
+
+- **線上部署字型最佳實務（如部署至 `learn.auo.to` 等外部站點）**：
+  外部讀者的手機、平板與 Windows 裝置未安裝本機 `~/Library/Fonts/` 字型；務必將 Web Font 宣告寫在單書 `lib/book.css`（與 `index.html`），**不要寫進共用 `engine.css`**，以維持引擎離線可用與上游相容。
+  - **Google Fonts（適用霞鶩文楷 TC、芫荽、Noto Sans TC）**：Google Fonts 已內建 `unicode-range` 分片與 `display=swap`，只下載頁面實際出現的字元區塊，於 `lib/book.css` 最頂端加入：
 
     ```css
     @import url('https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC&family=Iansui&display=swap');
     ```
+
+  - **自託管 `.woff2` 子集（適用 Google Fonts 未收錄的字型，如源泉圓體 TW、清松手寫體 2）**：
+    - 完整繁中 `.otf`／`.ttf` 通常達 8–18 MB，請先抽子集轉為 `.woff2`（約 100–400 KB）再放進 `site/<book>/lib/fonts/`（`engine.py` 同步不會刪除）；若同網域有多本書共用，可改放站點根目錄 `/fonts/` 讓瀏覽器跨書共享快取。
+    - 收集該書 `site/<book>/` 內所有文字抽子集範例（`GenSenRounded2`、`LXGW WenKai TC`、`Iansui`、`JasonHandwriting2` 均為 SIL OFL 1.1 開源授權，可合法子集化與自託管）：
+
+      ```sh
+      uv run --with fonttools --with brotli pyftsubset ~/Library/Fonts/GenSenRounded2TW-R.otf \
+        --text-file=/tmp/book-chars.txt --flavor=woff2 --output-file=site/<book>/lib/fonts/GenSenRounded2TW-R.woff2
+      ```
+
+    - 在 `site/<book>/lib/book.css` 最頂端宣告 `@font-face`（路徑相對於 `lib/`，加上 `font-display: swap;` 避免弱網時文字閃白）：
+
+      ```css
+      @font-face {
+        font-family: "GenSenRounded2 TW R";
+        src: url(fonts/GenSenRounded2TW-R.woff2) format("woff2");
+        font-weight: 400 700;
+        font-style: normal;
+        font-display: swap;
+      }
+      ```
+
+    - 若搭配 `index.html` 的 `<style>`，請將路徑改為 `url(lib/fonts/GenSenRounded2TW-R.woff2)`（或同網域共用路徑 `/fonts/GenSenRounded2TW-R.woff2`）。
 
 ## 數學分數的顯示與作答
 
