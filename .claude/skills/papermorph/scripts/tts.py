@@ -1,13 +1,18 @@
-"""Generate narration audio and word-mark timings with Edge TTS or Kokoro.
+"""Generate narration audio and word-mark timings with Edge TTS, Kokoro, or Gemini TTS.
 
 Usage (from the project root; SKILL is this skill's folder):
     uv run --with edge-tts $SKILL/scripts/tts.py content/<book>/ch01/narration.en.json site/<book>/ch01/audio/en
     uv run --python 3.12 --with kokoro $SKILL/scripts/tts.py ...      # narration with "engine": "kokoro"
+    python3 $SKILL/scripts/tts.py content/<book>/ch01/narration.zh-TW.json site/<book>/ch01/audio/zh-TW   # "engine": "gemini"
 
-The narration file names the engine ("edge", the default, or "kokoro"), the voice and the rate. Edge needs network
-access. Kokoro (Apache 2.0) runs locally: its first run downloads the model (about 330 MB) and an English dictionary;
-voices start with the accent's letter (am_michael, af_heart: American; bm_george, bf_emma: British) and its word
-timings cover English. Both need ffmpeg/ffprobe.
+The narration file names the engine ("edge", the default, "kokoro", or "gemini"), the voice and the rate. Edge needs
+network access. Kokoro (Apache 2.0) runs locally: its first run downloads the model (about 330 MB) and an English
+dictionary; voices start with the accent's letter (am_michael, af_heart: American; bm_george, bf_emma: British) and its
+word timings cover English. Gemini ("engine": "gemini") uses the local `gemini-api tts` CLI when available (or falls back
+to the Gemini Interactions HTTPS API with GEMINI_API_KEY from env, ancestor .env or ~/.config/papermorph/.env), supports
+built-in vv-video presets (riho, yusuke) and inline "voice|style" specs, and aligns word timestamps locally via
+whisper-cli + OpenCC (falling back to character-weighted timing with a warning if whisper-cli/model is absent).
+All engines need ffmpeg/ffprobe.
 
 A book with several speakers lists them under "voices" ({name: {"voice", "rate", "pitch"}}) and writes a
 beat as {"speaker": name, "text": ...}; plain string beats (and beats without a speaker) use the file's own voice. Pitch is Edge only ("+20Hz").
@@ -39,14 +44,20 @@ the voice is unavailable or this beat's text is the problem, and the run stops.
 """
 
 import asyncio
+import base64
+import difflib
+import glob
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unicodedata
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 
@@ -136,6 +147,422 @@ def kokoro_beat(text, voice, rate, mp3_path):
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", "-",
                     "-b:a", "64k", str(mp3_path)], input=pcm, check=True)
     return words
+
+
+GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+GEMINI_DEFAULT_MODEL = "gemini-3.8-flash-tts"
+_VV_MANDARIN_ONLY = (
+    "Read the transcript word for word in Mandarin Chinese (Taiwan). Do not translate, do not add or drop any "
+    "words, never insert any Japanese words or interjections. Numbers must be clearly understandable for a 12-year-old."
+)
+GEMINI_PRESETS = {
+    "riho": (
+        "voice_3b5y9u7904gp",
+        "Speak the transcript exactly as written, in Mandarin Chinese (Taiwan). Do NOT translate it into Japanese. "
+        "Every word must be Chinese. Only the ACCENT is Japanese: a very strong Japanese accent in Mandarin: flat "
+        "tones, no retroflex sounds, Japanese vowels, sentence endings rising slightly. She speaks Mandarin fluently "
+        "and fast, so the accent shows in the sounds, not in pauses. Persona: calm, clever, a little mysterious "
+        "office worker. Fast pace, about 4 to 5 syllables per second; only a brief breath at commas.",
+    ),
+    "yusuke": (
+        "voice_qee9zsjjeh6d",
+        f"{_VV_MANDARIN_ONLY} Accent: a clear but light Japanese accent in Mandarin, like a Japanese person who has "
+        "lived in Taiwan for years; every word easy to understand. Persona: gentle, slightly clumsy, proud section "
+        "chief. Natural conversational pace, a little quicker than careful reading, about 4 syllables per second. "
+        "Short breaths at commas only.",
+    ),
+}
+GEMINI_PRESETS["voice_riho"] = GEMINI_PRESETS["riho"]
+GEMINI_PRESETS["太田梨步"] = GEMINI_PRESETS["riho"]
+GEMINI_PRESETS["voice_yusuke"] = GEMINI_PRESETS["yusuke"]
+GEMINI_PRESETS["乃木憂助"] = GEMINI_PRESETS["yusuke"]
+
+_WHISPER_MODELS = (
+    "~/models/plamo/ggml-large-v3-turbo.bin",
+    "~/models/ggml-large-v3-turbo.bin",
+    "~/models/ggml-medium-q5_0.bin",
+    "~/models/ggml-small.bin",
+    "~/models/ggml-base.bin",
+)
+_HAN_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+
+
+def resolve_gemini_voice(voice: str, style: str = "") -> tuple[str, str]:
+    """Expand a Gemini voice spec (preset name, optional 'gemini:' prefix, or 'voice|style') into (voice_id, style)."""
+    raw = str(voice or "Kore").strip()
+    if raw.lower().startswith("gemini:"):
+        raw = raw.split(":", 1)[1].strip() or "Kore"
+    inline_style = ""
+    if "|" in raw:
+        raw, inline_style = (s.strip() for s in raw.split("|", 1))
+    hit = GEMINI_PRESETS.get(raw) or GEMINI_PRESETS.get(raw.lower())
+    if hit:
+        voice_id, preset_style = hit
+    else:
+        voice_id, preset_style = raw or "Kore", ""
+    final_style = str(style or "").strip() or inline_style or preset_style
+    return voice_id, final_style
+
+
+def gemini_api_key(start_dir=None) -> str | None:
+    """Read GEMINI_API_KEY / GOOGLE_API_KEY from env, ancestor .env files, or ~/.config/{papermorph,video-explainer*}/.env."""
+    for var in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        if os.environ.get(var, "").strip():
+            return os.environ[var].strip()
+    env_files = []
+    seen = set()
+    for base in [Path(start_dir).resolve() if start_dir else None, Path.cwd().resolve()]:
+        if not base:
+            continue
+        cur = base if base.is_dir() else base.parent
+        for _ in range(6):
+            cand = cur / ".env"
+            if cand not in seen:
+                seen.add(cand)
+                env_files.append(cand)
+            if cur.parent == cur:
+                break
+            cur = cur.parent
+    for cfg in ("~/.config/papermorph/.env", "~/.config/video-explainer-tw/.env", "~/.config/video-explainer/.env"):
+        cand = Path(cfg).expanduser()
+        if cand not in seen:
+            seen.add(cand)
+            env_files.append(cand)
+    for env_path in env_files:
+        if env_path.is_file():
+            for line in env_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, _, v = line.partition("=")
+                if k.strip() in ("GEMINI_API_KEY", "GOOGLE_API_KEY") and v.strip():
+                    return v.strip().strip('"').strip("'")
+    return None
+
+
+def _find_bin(env_var: str, name: str, extra_paths: tuple[str, ...]) -> str | None:
+    for cand in (os.environ.get(env_var), shutil.which(name), *(str(Path(p).expanduser()) for p in extra_paths)):
+        if cand and Path(cand).is_file() and os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
+def find_gemini_cli() -> str | None:
+    return _find_bin("GEMINI_API_CLI", "gemini-api", ("~/.local/bin/gemini-api", "/opt/homebrew/bin/gemini-api", "/usr/local/bin/gemini-api"))
+
+
+def find_whisper_cli() -> str | None:
+    return _find_bin("WHISPER_CLI", "whisper-cli", ("/opt/homebrew/bin/whisper-cli", "/usr/local/bin/whisper-cli"))
+
+
+def find_whisper_model() -> str | None:
+    env_m = os.environ.get("WHISPER_MODEL", "").strip()
+    if env_m:
+        p = Path(env_m).expanduser()
+        if p.is_file():
+            return str(p)
+    for cand in _WHISPER_MODELS:
+        p = Path(cand).expanduser()
+        if p.is_file():
+            return str(p)
+    cached = sorted(glob.glob(str(Path("~/.cache/video-explainer-tw/whisper/*.bin").expanduser())))
+    return cached[0] if cached else None
+
+
+def _pcm_to_wav_bytes(pcm: bytes, mime: str) -> bytes:
+    rate_m = re.search(r"(?:^|;)\s*rate=(\d+)(?:;|$)", mime or "", re.I)
+    rate = int(rate_m.group(1)) if rate_m else 24000
+    hdr = bytearray(44)
+    hdr[0:4], hdr[4:8], hdr[8:12] = b"RIFF", (36 + len(pcm)).to_bytes(4, "little"), b"WAVE"
+    hdr[12:16], hdr[16:20] = b"fmt ", (16).to_bytes(4, "little")
+    hdr[20:22], hdr[22:24] = (1).to_bytes(2, "little"), (1).to_bytes(2, "little")
+    hdr[24:28], hdr[28:32] = rate.to_bytes(4, "little"), (rate * 2).to_bytes(4, "little")
+    hdr[32:34], hdr[34:36] = (2).to_bytes(2, "little"), (16).to_bytes(2, "little")
+    hdr[36:40], hdr[40:44] = b"data", len(pcm).to_bytes(4, "little")
+    return bytes(hdr) + pcm
+
+
+def synth_gemini_cli(text: str, voice_id: str, model: str, style_prompt: str, out_wav: Path, lang: str = "", project_root=None) -> bool:
+    cli = find_gemini_cli()
+    if not cli:
+        return False
+    cmd = [cli, "tts", "--stdin", "--voice", voice_id, "--model", model, "--out", str(out_wav)]
+    if style_prompt:
+        cmd += ["--style", style_prompt]
+    if lang:
+        cmd += ["--language", lang]
+    env = dict(os.environ)
+    key = gemini_api_key(project_root)
+    if key and not env.get("GEMINI_API_KEY"):
+        env["GEMINI_API_KEY"] = key
+    p = subprocess.run(cmd, input=text, capture_output=True, text=True, env=env, timeout=180)
+    if p.returncode != 0:
+        msg = (p.stderr or p.stdout or "").strip()[-800:]
+        if key:
+            msg = msg.replace(key, "[redacted]")
+        raise SystemExit(f"gemini-api tts failed (exit {p.returncode}):\n{msg}")
+    if not out_wav.is_file() or out_wav.stat().st_size == 0:
+        printed = (p.stdout or "").strip().splitlines()
+        if printed and Path(printed[-1].strip()).is_file():
+            shutil.move(printed[-1].strip(), str(out_wav))
+        else:
+            raise SystemExit(f"gemini-api tts did not produce audio at {out_wav}")
+    return True
+
+
+def synth_gemini_http(text: str, voice_id: str, model: str, style_prompt: str, out_wav: Path, project_root=None) -> None:
+    key = gemini_api_key(project_root)
+    if not key:
+        raise SystemExit("Gemini TTS needs `gemini-api` CLI on PATH (or ~/.local/bin/gemini-api) or GEMINI_API_KEY in env / .env / ~/.config/papermorph/.env")
+    modern = model.startswith("gemini-3.8-")
+    content = {
+        "type": "text",
+        "text": (f"Read the following text with this delivery: {style_prompt}\n\n{text}" if (not modern and style_prompt) else text),
+    }
+    if modern and style_prompt:
+        content["annotations"] = [{"type": "speech_metadata", "style": style_prompt}]
+    body = {
+        "model": model,
+        "input": [{"type": "user_input", "content": [content]}],
+        "response_format": {"type": "audio", "mime_type": "audio/wav"} if modern else {"type": "audio"},
+        "generation_config": {"speech_config": [{"voice": voice_id}]},
+        "store": False,
+    }
+    req = urllib.request.Request(
+        f"{GEMINI_API_BASE}/interactions",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            payload = json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        msg = e.read().decode(errors="replace")[:600].replace(key, "[redacted]")
+        raise SystemExit(f"Gemini TTS HTTP {e.code}: {msg}") from None
+    except Exception as e:
+        raise SystemExit(f"Gemini TTS request failed: {str(e).replace(key, '[redacted]')}") from None
+    for step in payload.get("steps", []):
+        if step.get("type") == "model_output":
+            for item in step.get("content", []):
+                if item.get("type") == "audio" and item.get("data"):
+                    raw = base64.b64decode(item["data"])
+                    mime = item.get("mime_type", "")
+                    if not modern and mime.lower().startswith("audio/l16"):
+                        raw = _pcm_to_wav_bytes(raw, mime)
+                    out_wav.write_bytes(raw)
+                    return
+    raise SystemExit(f"Gemini TTS returned no audio: {json.dumps(payload)[:400]}")
+
+
+def _opencc_tw(text: str) -> str:
+    if not text or not _HAN_RE.search(text):
+        return text
+    cli = _find_bin("OPENCC_BIN", "opencc", ("/opt/homebrew/bin/opencc", "/usr/local/bin/opencc", "/usr/bin/opencc"))
+    if not cli:
+        return text
+    cfg = next((p for p in ("/opt/homebrew/share/opencc/s2twp.json", "/usr/local/share/opencc/s2twp.json", "/usr/share/opencc/s2twp.json")
+                if Path(p).is_file()), "s2twp.json")
+    try:
+        r = subprocess.run([cli, "-c", cfg], input=text, capture_output=True, text=True, timeout=15)
+        return r.stdout if r.returncode == 0 and r.stdout else text
+    except Exception:
+        return text
+
+
+def _norm_align_char(ch: str) -> str:
+    c = ch.lower()
+    if c == "臺":
+        return "台"
+    if c == "兩":
+        return "二"
+    return c
+
+
+def _is_alignable_char(ch: str) -> bool:
+    return ch.isalnum() or bool(_HAN_RE.match(ch))
+
+
+def _allocate_tokens_over_span(ref_tokens: list[str], t_start: float, t_end: float) -> list[tuple[float, str]]:
+    if not ref_tokens:
+        return []
+    span = max(0.15, float(t_end) - float(t_start))
+    weights = [max(1.0, float(len(tok))) for tok in ref_tokens]
+    total_w = sum(weights)
+    cur, out = float(t_start), []
+    for tok, w in zip(ref_tokens, weights):
+        out.append((round(cur, 3), tok))
+        cur += span * (w / total_w)
+    return out
+
+
+def align_to_reference(asr_words: list[dict], ref_text: str, total_dur: float | None = None) -> list[tuple[float, str]]:
+    """Project ASR word/token timestamps onto verbatim tokens(ref_text) so time_at()/mark_times()/caption_cues() match."""
+    ref_tokens = [tok for tok in tokens(ref_text) if any(_is_alignable_char(c) for c in tok)]
+    if not ref_tokens:
+        return []
+    if not asr_words:
+        dur = total_dur if (total_dur and total_dur > 0) else max(0.5, len(ref_tokens) * 0.25)
+        return _allocate_tokens_over_span(ref_tokens, 0.08, max(0.2, dur - 0.12))
+
+    asr_chars, asr_times = [], []
+    for w in asr_words:
+        t0 = float(w["start"])
+        t1 = max(float(w.get("end", t0 + 0.04)), t0 + 0.03)
+        chars = [c for c in str(w.get("text", "")) if _is_alignable_char(c)]
+        if not chars:
+            continue
+        step = (t1 - t0) / len(chars)
+        for idx, ch in enumerate(chars):
+            asr_chars.append(_norm_align_char(ch))
+            asr_times.append((t0 + idx * step, t0 + (idx + 1) * step))
+
+    if not asr_chars:
+        t0 = float(asr_words[0]["start"])
+        t1 = max(float(asr_words[-1].get("end", t0 + 0.2)), t0 + 0.2)
+        return _allocate_tokens_over_span(ref_tokens, t0, t1)
+
+    ref_chars, ref_tok_spans = [], []
+    for tok in ref_tokens:
+        start_idx = len(ref_chars)
+        for ch in tok:
+            if _is_alignable_char(ch):
+                ref_chars.append(_norm_align_char(ch))
+        ref_tok_spans.append((start_idx, len(ref_chars)))
+
+    matcher = difflib.SequenceMatcher(None, ref_chars, asr_chars, autojunk=False)
+    char_start, char_end = [None] * len(ref_chars), [None] * len(ref_chars)
+    for block in matcher.get_matching_blocks():
+        for k in range(block.size):
+            char_start[block.a + k] = asr_times[block.b + k][0]
+            char_end[block.a + k] = asr_times[block.b + k][1]
+
+    span_lo = asr_times[0][0]
+    span_hi = max(asr_times[-1][1], total_dur or asr_times[-1][1])
+    known = [i for i, v in enumerate(char_start) if v is not None]
+    if not known:
+        return _allocate_tokens_over_span(ref_tokens, asr_times[0][0], asr_times[-1][1])
+
+    first_k = known[0]
+    if first_k > 0:
+        hi_t = char_start[first_k]
+        lo_t = min(span_lo, max(0.0, hi_t - first_k * 0.16))
+        step = max(0.02, (hi_t - lo_t) / first_k) if hi_t > lo_t else 0.04
+        for i in range(first_k):
+            char_start[i] = max(0.0, lo_t + i * step)
+            char_end[i] = max(char_start[i] + 0.02, lo_t + (i + 1) * step)
+
+    for left_k, right_k in zip(known, known[1:]):
+        gap = right_k - left_k - 1
+        if gap <= 0:
+            continue
+        lo_t = char_end[left_k]
+        hi_t = max(lo_t + 0.02 * gap, char_start[right_k])
+        step = (hi_t - lo_t) / gap
+        for offset in range(gap):
+            idx = left_k + 1 + offset
+            char_start[idx] = lo_t + offset * step
+            char_end[idx] = lo_t + (offset + 1) * step
+
+    last_k = known[-1]
+    rem = len(ref_chars) - 1 - last_k
+    if rem > 0:
+        lo_t = char_end[last_k]
+        hi_t = max(lo_t + 0.04 * rem, min(span_hi, asr_times[-1][1]))
+        step = (hi_t - lo_t) / rem
+        for offset in range(rem):
+            idx = last_k + 1 + offset
+            char_start[idx] = lo_t + offset * step
+            char_end[idx] = lo_t + (offset + 1) * step
+
+    out = []
+    for tok, (c0, c1) in zip(ref_tokens, ref_tok_spans):
+        t0 = max(0.0, float(char_start[c0]))
+        if total_dur is not None:
+            t0 = min(t0, max(0.0, total_dur - 0.03))
+        out.append((round(t0, 3), tok))
+    return out
+
+
+def parse_whisper_json(data: dict) -> list[dict]:
+    """Extract token-level or segment-level timed words from whisper-cli -ojf JSON output."""
+    words = []
+    for seg in data.get("transcription", []):
+        seg_off = seg.get("offsets") or {}
+        seg_t0 = float(seg_off.get("from", 0)) / 1000.0
+        seg_t1 = float(seg_off.get("to", seg_off.get("from", 0))) / 1000.0
+        token_hits = []
+        for tok in seg.get("tokens") or []:
+            txt = str(tok.get("text", ""))
+            if not txt or (txt.startswith("[_") and txt.endswith("]")):
+                continue
+            off = tok.get("offsets") or {}
+            if "from" in off and "to" in off:
+                t0, t1 = float(off["from"]) / 1000.0, float(off["to"]) / 1000.0
+            else:
+                t0, t1 = seg_t0, seg_t1
+            cleaned = txt.strip()
+            if cleaned:
+                token_hits.append({"text": cleaned, "start": round(t0, 3), "end": round(max(t0 + 0.03, t1), 3)})
+        if token_hits:
+            words.extend(token_hits)
+        else:
+            txt = str(seg.get("text", "")).strip()
+            if txt:
+                seg_toks = [t for t in tokens(txt) if any(_is_alignable_char(c) for c in t)]
+                for t0, w in _allocate_tokens_over_span(seg_toks, seg_t0, max(seg_t0 + 0.1, seg_t1)):
+                    words.append({"text": w, "start": t0, "end": round(t0 + 0.05, 3)})
+    if words and any(_HAN_RE.search(w["text"]) for w in words):
+        joined = "\n".join(w["text"] for w in words)
+        converted = _opencc_tw(joined).splitlines()
+        if len(converted) == len(words):
+            for w, c in zip(words, converted):
+                w["text"] = c
+    return words
+
+
+def align_words_whisper(wav_path: Path, ref_text: str, whisper_lang: str = "zh", beat: str = "") -> list[tuple[float, str]]:
+    dur = duration(wav_path)
+    cli, model = find_whisper_cli(), find_whisper_model()
+    if not cli or not model:
+        missing = "whisper-cli (brew install whisper-cpp)" if not cli else "a local ggml model (set WHISPER_MODEL or place ggml-large-v3-turbo.bin in ~/models/)"
+        print(f"{beat}: WARNING {missing} not found; falling back to approximate character-weighted word timings", file=sys.stderr)
+        return align_to_reference([], ref_text, total_dur=dur)
+    with tempfile.TemporaryDirectory() as tmp:
+        w16 = Path(tmp) / "audio16k.wav"
+        out_base = Path(tmp) / "out"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(wav_path), "-vn", "-ac", "1", "-ar", "16000",
+                        "-c:a", "pcm_s16le", str(w16)], check=True)
+        cmd = [cli, "-m", model, "-l", whisper_lang or "auto", "-ojf", "-ml", "1", "-of", str(out_base), str(w16)]
+        p = subprocess.run(cmd, capture_output=True, text=True)
+        jpath = Path(f"{out_base}.json")
+        if p.returncode or not jpath.is_file():
+            raise SystemExit(f"{beat}: whisper-cli alignment failed:\n{(p.stderr or p.stdout)[-800:]}")
+        data = json.loads(jpath.read_text(encoding="utf-8"))
+    raw_words = parse_whisper_json(data)
+    return align_to_reference(raw_words, ref_text, total_dur=dur)
+
+
+def gemini_beat(beat: str, text: str, voice: str, mp3_path: Path, model: str = GEMINI_DEFAULT_MODEL,
+                style: str = "", lang: str = "", sub: str | None = None, backend: str = "auto",
+                project_root=None) -> list[tuple[float, str]]:
+    """Synthesize with Gemini TTS (CLI preferred, HTTPS fallback), convert to 24 kHz MP3, and align words via whisper-cli."""
+    voice_id, style_prompt = resolve_gemini_voice(voice, style)
+    be = (backend or "auto").strip().lower()
+    if be not in ("auto", "cli", "api"):
+        raise SystemExit(f"{beat}: unknown gemini backend {backend!r}: use auto, cli or api")
+    with tempfile.TemporaryDirectory() as tmp:
+        raw_wav = Path(tmp) / "raw.wav"
+        used_cli = False
+        if be in ("auto", "cli"):
+            used_cli = synth_gemini_cli(text, voice_id, model, style_prompt, raw_wav, lang=lang, project_root=project_root)
+            if not used_cli and be == "cli":
+                raise SystemExit(f"{beat}: Gemini backend is 'cli' but `gemini-api` CLI was not found on PATH or ~/.local/bin/gemini-api")
+        if not used_cli:
+            synth_gemini_http(text, voice_id, model, style_prompt, raw_wav, project_root=project_root)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw_wav), "-vn", "-ac", "1", "-ar", "24000",
+                        "-b:a", "128k", "-f", "mp3", str(mp3_path)], check=True)
+        whisper_lang = "auto" if sub else (lang.split("-")[0].lower() if lang else "auto")
+        return align_words_whisper(raw_wav, text, whisper_lang=whisper_lang, beat=beat)
 
 
 def split_marks(raw):
@@ -359,8 +786,11 @@ def write_atomic(path, text):
 
 
 def is_foreign_voice(voice: str, src) -> bool:
-    """True when a voice's primary language differs from narration.<lang>.json's primary language."""
-    return "-" in voice and voice.split("-")[0].lower() != Path(src).stem.split(".")[-1].split("-")[0].lower()
+    """True when a BCP-47 voice's primary language differs from narration.<lang>.json's primary language."""
+    head = str(voice or "").split("|", 1)[0].strip()
+    if not re.match(r"^[a-z]{2,3}-[A-Za-z0-9-]+", head):
+        return False
+    return head.split("-")[0].lower() != Path(src).stem.split(".")[-1].split("-")[0].lower()
 
 
 async def main(src, out_dir):
@@ -370,8 +800,10 @@ async def main(src, out_dir):
     cache_path = Path(src).with_suffix(".timings.json")  # build cache, kept out of the site
     cache = json.loads(cache_path.read_text(encoding="utf-8-sig")) if cache_path.exists() else {}
     engine, voices = spec.get("engine", "edge"), spec.get("voices", {})
-    if engine not in ("edge", "kokoro"):
-        raise SystemExit(f"unknown engine {engine!r}: use edge or kokoro")
+    if engine not in ("edge", "kokoro", "gemini"):
+        raise SystemExit(f"unknown engine {engine!r}: use edge, kokoro or gemini")
+    stem_lang = Path(src).stem.split(".")[-1]
+    nar_lang = stem_lang if re.fullmatch(r"[a-z]{2,3}(?:-[A-Za-z0-9]+)*", stem_lang) else ""
     result = {}
     public = lambda v: {k: v[k] for k in ("dur", "marks", "cues", "forced") if k in v}
     live = {b: public(v) for b, v in cache.items()
@@ -384,10 +816,11 @@ async def main(src, out_dir):
             raise SystemExit(f"{beat}: speaker {name!r} is not under the narration file's \"voices\"")
         who = voices[name] if name is not None else spec   # no speaker: the file's own voice
         sub = raw.get("sub") if isinstance(raw, dict) else None   # the line's subtitle, one cue for the whole clip
+        beat_forced = bool(raw.get("forced")) if isinstance(raw, dict) else False
         raw = raw["text"] if isinstance(raw, dict) else raw
         voice, rate, pitch = who["voice"], who.get("rate", "+0%"), who.get("pitch", "+0Hz")
         af = who.get("af") if name is not None else None   # the speaker's own treatment, an ffmpeg filter
-        if pitch != "+0Hz" and engine == "kokoro":
+        if pitch != "+0Hz" and engine != "edge":
             raise SystemExit(f"{beat}: pitch is Edge only")
         mp3 = out_dir / f"{beat}.mp3"
         old = cache.get(beat)
@@ -397,8 +830,15 @@ async def main(src, out_dir):
                    "write it with no thousands sign and a point before its decimal part (١٠٠٠, ١٠٠٠.٥)")
             print(f"{beat}: WARNING Edge's Arabic voices skip {n!r} or read it as separate numbers (it is written with ٬, ٫ "
                   f"or ،): if it is one number, {how}, and synthesize it again")
-        tag = "" if engine == "edge" else f"{engine}|"   # Edge keys stay as they were, so its audio is kept
-        key = hashlib.sha1(f"{tag}{voice}|{rate}|{'' if pitch == '+0Hz' else pitch + '|'}{clean}".encode()).hexdigest()
+        if engine == "gemini":
+            g_model = who.get("model", spec.get("model", GEMINI_DEFAULT_MODEL))
+            g_style = who.get("style", spec.get("style", ""))
+            g_backend = who.get("backend", spec.get("backend", "auto"))
+            g_vid, g_prompt = resolve_gemini_voice(voice, g_style)
+            key = hashlib.sha1(f"gemini|{g_model}|{g_vid}|{g_prompt}|{nar_lang}|{clean}".encode()).hexdigest()
+        else:
+            tag = "" if engine == "edge" else f"{engine}|"   # Edge keys stay as they were, so its audio is kept
+            key = hashlib.sha1(f"{tag}{voice}|{rate}|{'' if pitch == '+0Hz' else pitch + '|'}{clean}".encode()).hexdigest()
         # Existing caches included [[marks]] in the key; reuse an unchanged old beat once,
         # then save its spoken-text key so future mark edits do not regenerate audio.
         legacy_key = hashlib.sha1(f"{voice}|{rate}|{raw}".encode()).hexdigest()
@@ -417,21 +857,26 @@ async def main(src, out_dir):
         clip = tmp or mp3
         try:
             if not reusable:
-                words = (kokoro_beat(clean, voice, rate, clip) if engine == "kokoro"
-                         else await edge_beat(beat, clean, voice, rate, clip, out_dir, pitch))
+                if engine == "kokoro":
+                    words = kokoro_beat(clean, voice, rate, clip)
+                elif engine == "gemini":
+                    words = gemini_beat(beat, clean, voice, clip, model=g_model, style=g_style, lang=nar_lang,
+                                        sub=sub, backend=g_backend, project_root=Path(src).resolve().parent)
+                else:
+                    words = await edge_beat(beat, clean, voice, rate, clip, out_dir, pitch)
             elif tmp:
                 shutil.copyfile(plain if treated else mp3, clip)   # the take as voiced, without its old treatment
             if tmp and af:   # the words came from the untreated take, so the marks hold if the length does
                 plain_dir.mkdir(exist_ok=True)
                 shutil.copyfile(clip, plain)
-                treat(clip, af, beat, ar=24000, bitrate="64k")   # Edge and Kokoro both give 24 kHz
+                treat(clip, af, beat, ar=24000, bitrate="128k" if engine == "gemini" else "64k")   # Edge, Kokoro and Gemini all give 24 kHz
             entry = {"key": key, "dur": duration(clip), "words": words,
                      "marks": mark_times(clean, marks, words), "cues": [[0, sub]] if sub else respell(caption_cues(clean, words), shown, beat)}
             if af:
                 entry["af"] = af
             # a line in another language than the book's (its voice's locale differs): the page shows its subtitle even
             # with captions off, as films do with foreign dialogue
-            if sub and is_foreign_voice(voice, src):
+            if sub and (is_foreign_voice(voice, src) or beat_forced):
                 entry["forced"] = True
             if tmp:
                 tmp.replace(mp3)

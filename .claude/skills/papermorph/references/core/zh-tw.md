@@ -28,23 +28,112 @@ python3 SKILL/scripts/new_book.py lesson <book> --lang zh-TW
 - **預估片長（字數換算）**：台灣中文旁白在 `rate: "-4%"` 下約每秒 3.8–4.4 字（每分鐘約 230–260 字），在 `rate: "+4%"` 的短片節奏下約每秒 4.8–5.5 字；加上每段 `HOLD`（0.6 秒）與每題約 15 秒作答時間，即可在動筆寫稿時估算總分鐘數。
 - **BCP-47 檔名與外語字幕**：`tts.py` 與 `eleven.py` 皆支援 `narration.zh-TW.json`（`eleven.py` 會自動傳主語系 `zh` 給 `faster-whisper`）。`tts.py` 比對主語系判定外語字幕，因此台灣中文語音不會被誤標為 `forced`；若書中穿插英文、日文等外語台詞並加上 `"sub"`，仍會自動強制顯示雙語字幕（見 [core/sound.md](sound.md#captions-and-other-languages)）。
 
+### Gemini TTS
+
+若想使用 Gemini 設計音色（含 `vv-video` 已調校的角色聲線），在 `narration.zh-TW.json` 設定 `"engine": "gemini"`，直接用標準庫執行 `tts.py`（無需安裝 `edge-tts`）：
+
+```json
+{
+  "engine": "gemini",
+  "voice": "riho",
+  "beats": {
+    "intro": "第一章，分數的加法。[[sub]]我們一起看看 {{1/2|二分之一}} 怎麼加。"
+  }
+}
+```
+
+```sh
+python3 SKILL/scripts/tts.py content/<book>/ch01/narration.zh-TW.json site/<book>/ch01/audio/zh-TW
+```
+
+- **內建角色與自訂寫法**：
+  - `riho`（別名 `voice_riho`、`太田梨步`）：對應 `voice_3b5y9u7904gp` 與預設風格指示。
+  - `yusuke`（別名 `voice_yusuke`、`乃木憂助`）：對應 `voice_qee9zsjjeh6d` 與預設風格指示。
+  - 自訂音色與風格：可寫 `"voice": "voice_<id>|<風格指示>"`，或拆成 `"voice": "Kore", "style": "台灣腔教學旁白，語氣溫和自然。"`；模型預設 `gemini-3.8-flash-tts`（可於頂層或 `voices.<name>` 以 `"model"` 覆寫）。多角色同樣寫在 `"voices"` 並以 `{"speaker": "riho", "text": "..."}` 指定。
+- **呼叫路徑與金鑰**：預設（`"backend": "auto"`）優先呼叫本機 `gemini-api tts`（搜尋 `GEMINI_API_CLI`、`PATH`、`~/.local/bin/gemini-api`），找不到 CLI 時退回 Gemini Interactions HTTPS API（亦可設 `"backend": "cli"` 或 `"api"`）。金鑰自動依序讀取環境變數 `GEMINI_API_KEY`／`GOOGLE_API_KEY`、專案父層 `.env`，以及 `~/.config/papermorph/.env`。注意 `riho`／`yusuke` 等客製 `voice_<id>` 綁定建立它們的專案金鑰，若回傳 `404`，請確認已提供對應專案的 `GEMINI_API_KEY`。
+- **本機對齊與快取**：音檔合成後轉為 24 kHz MP3，並呼叫本機 Metal `whisper-cli`（讀取 `WHISPER_MODEL` 或 `~/models/` 下的 ggml 模型）搭配 OpenCC 將字詞時間戳投射回原文，產出與 Edge 完全相容的 `[[mark]]`、`cues`、`{{shown|spoken}}` 與 `.timings.json` 快取；日後微調 `[[mark]]` 或字幕顯示文字不重複消耗 Gemini 額度。若本機缺少 `whisper-cli` 或模型，會印出明確警告並退回字數比例估算。
+
 ## 繁體中文字型與手寫數學風
 
 - **引擎離線預設**：`engine.css` 與 `contents.css` 在 `<html lang="zh-TW">` / `zh-Hant` 下不發外部請求，預設優先採用本機的「霞鶩文楷 TC」（`LXGW WenKai TC`）與「芫荽」（`Iansui`），未安裝時退回系統繁中字型（內文 `"PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif`；封面與完成頁標題 `"Songti TC", "Noto Serif TC", "PMingLiU", serif`）。按鈕、作答選項與 `<kbd>` 等控制項維持清晰黑體，確保小字與觸控標籤易讀。
-- **單本書客製化（`site/<book>/lib/book.css`）**：`engine.py` 同步引擎時會保留各書的 `lib/book.css`。
-  - **粉筆手寫數學風**（本機已裝清松手寫體 2 `JasonHandwriting2` 時，讓舞台公式與作答欄呈現手寫數字，符號自動退回數學字型）：
+- **單本書客製化（`site/<book>/lib/book.css`）**：`engine.py` 同步引擎時會保留各書的 `lib/book.css` 與 `lib/fonts/`。`book.css` 在 `engine.css` 前載入，覆寫標題時使用 `:root .cover-t, :root .fin .prompt` 即可勝過引擎預設；書本封面與目錄頁（`site/<book>/index.html`）則在 `<link rel="stylesheet" href="lib/contents.css">` 之後加 `<style>` 覆寫 `--book` 與 `--ui`。源泉圓體 TW 同時列出 `"GenSenRounded2 TW R"` 與 `"GenSenRounded2 TW"`，可相容不同作業系統與瀏覽器的字型家族名稱解析。
 
-    ```css
-    :root {
-      --math-font: "JasonHandwriting2", "LXGW WenKai TC", "STIX Two Text", "Cambria Math", serif;
-    }
-    ```
+  1. **標題「源泉圓體 TW」＋內文與字幕「霞鶩文楷 TC」**（`site/<book>/lib/book.css`）：
 
-  - **線上 Web Font 載入**（若該書預設線上閱讀，希望無安裝字型的讀者也能看到霞鶩文楷 TC 或芫荽，可寫在該書自己的 `lib/book.css` 頂端，不放進共用 `engine.css` 以保持引擎離線可用）：
+     ```css
+     :root {
+       --ui: "LXGW WenKai TC", "Iansui", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+     }
+     :root .cover-t,
+     :root .fin .prompt {
+       font-family: "GenSenRounded2 TW R", "GenSenRounded2 TW", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+     }
+     ```
+
+     若 `index.html` 封面與章節目錄也要同款配對，於 `<head>` 尾端加上：
+
+     ```html
+     <style>
+     :root {
+       --book: "GenSenRounded2 TW R", "GenSenRounded2 TW", "PingFang TC", "Noto Sans TC", sans-serif;
+       --ui: "LXGW WenKai TC", "Iansui", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+     }
+     </style>
+     ```
+
+  2. **全書統一「源泉圓體 TW」**（標題、內文、字幕與按鈕一致使用圓體，適合低年級或繪本；`site/<book>/lib/book.css`）：
+
+     ```css
+     :root {
+       --ui: "GenSenRounded2 TW R", "GenSenRounded2 TW", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+       --ui-sans: "GenSenRounded2 TW R", "GenSenRounded2 TW", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+     }
+     :root .cover-t,
+     :root .fin .prompt {
+       font-family: "GenSenRounded2 TW R", "GenSenRounded2 TW", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+     }
+     ```
+
+     對應 `index.html` `<style>` 可將 `--book`、`--ui`、`--ui-sans` 均設為同一組源泉圓體字型棧。
+
+  3. **粉筆手寫數學風**（本機已裝清松手寫體 2 `JasonHandwriting2` 時，讓舞台公式與作答欄呈現手寫數字，符號自動退回數學字型；可與上面任一組內文字型並用）：
+
+     ```css
+     :root {
+       --math-font: "JasonHandwriting2", "LXGW WenKai TC", "STIX Two Text", "Cambria Math", serif;
+     }
+     ```
+
+- **線上部署字型最佳實務（如部署至 `learn.auo.to` 等外部站點）**：
+  外部讀者的手機、平板與 Windows 裝置未安裝本機 `~/Library/Fonts/` 字型；務必將 Web Font 宣告寫在單書 `lib/book.css`（與 `index.html`），**不要寫進共用 `engine.css`**，以維持引擎離線可用與上游相容。
+  - **Google Fonts（適用霞鶩文楷 TC、芫荽、Noto Sans TC）**：Google Fonts 已內建 `unicode-range` 分片與 `display=swap`，只下載頁面實際出現的字元區塊，於 `lib/book.css` 最頂端加入：
 
     ```css
     @import url('https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC&family=Iansui&display=swap');
     ```
+
+  - **自託管 `.woff2` 子集（適用 Google Fonts 未收錄的字型，如源泉圓體 TW、清松手寫體 2）**：
+    - 完整繁中 `.otf`／`.ttf` 通常達 8–18 MB，請先抽子集轉為 `.woff2`（約 100–400 KB）再放進 `site/<book>/lib/fonts/`（`engine.py` 同步不會刪除）；若同網域有多本書共用，可改放站點根目錄 `/fonts/` 讓瀏覽器跨書共享快取。
+    - 收集該書 `site/<book>/` 內所有文字抽子集範例（`GenSenRounded2`、`LXGW WenKai TC`、`Iansui`、`JasonHandwriting2` 均為 SIL OFL 1.1 開源授權，可合法子集化與自託管）：
+
+      ```sh
+      uv run --with fonttools --with brotli pyftsubset ~/Library/Fonts/GenSenRounded2TW-R.otf \
+        --text-file=/tmp/book-chars.txt --flavor=woff2 --output-file=site/<book>/lib/fonts/GenSenRounded2TW-R.woff2
+      ```
+
+    - 在 `site/<book>/lib/book.css` 最頂端宣告 `@font-face`（路徑相對於 `lib/`，加上 `font-display: swap;` 避免弱網時文字閃白）：
+
+      ```css
+      @font-face {
+        font-family: "GenSenRounded2 TW R";
+        src: url(fonts/GenSenRounded2TW-R.woff2) format("woff2");
+        font-weight: 400 700;
+        font-style: normal;
+        font-display: swap;
+      }
+      ```
+
+    - 若搭配 `index.html` 的 `<style>`，請將路徑改為 `url(lib/fonts/GenSenRounded2TW-R.woff2)`（或同網域共用路徑 `/fonts/GenSenRounded2TW-R.woff2`）。
 
 ## 數學分數的顯示與作答
 
