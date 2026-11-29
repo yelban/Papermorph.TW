@@ -156,6 +156,23 @@ _VV_MANDARIN_ONLY = (
     "words, never insert any Japanese words or interjections. Numbers must be clearly understandable for a 12-year-old."
 )
 GEMINI_PRESETS = {
+    # Project-agnostic prebuilt voices: work with ANY Gemini API key.
+    "tw-female": (
+        "Kore",
+        "Speak the transcript verbatim in Mandarin Chinese (Taiwan). Warm, clear, encouraging teacher voice, "
+        "natural Taiwan pronunciation and phrasing, steady pace about 4 syllables per second. Do not translate or add words.",
+    ),
+    "tw-male": (
+        "Charon",
+        "Speak the transcript verbatim in Mandarin Chinese (Taiwan). Calm, steady, clear male narrator voice, "
+        "natural Taiwan pronunciation and phrasing, pace about 4 syllables per second. Do not translate or add words.",
+    ),
+    "tw-bright": (
+        "Aoede",
+        "Speak the transcript verbatim in Mandarin Chinese (Taiwan). Bright, friendly, lively storytelling voice, "
+        "natural Taiwan pronunciation and phrasing, pace about 4 to 4.5 syllables per second. Do not translate or add words.",
+    ),
+    # Custom stored voices from vv-video (scoped to their owning GCP project; override in ~/.config/papermorph/voices.json if needed).
     "riho": (
         "voice_3b5y9u7904gp",
         "Speak the transcript exactly as written, in Mandarin Chinese (Taiwan). Do NOT translate it into Japanese. "
@@ -172,11 +189,20 @@ GEMINI_PRESETS = {
         "Short breaths at commas only.",
     ),
 }
+GEMINI_PRESETS["tw-teacher"] = GEMINI_PRESETS["tw-female"]
+GEMINI_PRESETS["台灣女聲"] = GEMINI_PRESETS["tw-female"]
+GEMINI_PRESETS["台灣老師"] = GEMINI_PRESETS["tw-female"]
+GEMINI_PRESETS["台灣男聲"] = GEMINI_PRESETS["tw-male"]
+GEMINI_PRESETS["台灣輕快"] = GEMINI_PRESETS["tw-bright"]
 GEMINI_PRESETS["voice_riho"] = GEMINI_PRESETS["riho"]
 GEMINI_PRESETS["太田梨步"] = GEMINI_PRESETS["riho"]
 GEMINI_PRESETS["voice_yusuke"] = GEMINI_PRESETS["yusuke"]
 GEMINI_PRESETS["乃木憂助"] = GEMINI_PRESETS["yusuke"]
 
+_VOICE_CONFIG_PATHS = (
+    "~/.config/papermorph/voices.json",
+    "~/.config/video-explainer-tw/voices.json",
+)
 _WHISPER_MODELS = (
     "~/models/plamo/ggml-large-v3-turbo.bin",
     "~/models/ggml-large-v3-turbo.bin",
@@ -187,21 +213,75 @@ _WHISPER_MODELS = (
 _HAN_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 
 
-def resolve_gemini_voice(voice: str, style: str = "") -> tuple[str, str]:
-    """Expand a Gemini voice spec (preset name, optional 'gemini:' prefix, or 'voice|style') into (voice_id, style)."""
+def load_custom_voices() -> dict:
+    """Load optional local Gemini voice aliases from PAPERMORPH_VOICES or ~/.config/{papermorph,video-explainer-tw}/voices.json."""
+    out = {}
+    paths = []
+    if os.environ.get("PAPERMORPH_VOICES", "").strip():
+        paths.append(Path(os.environ["PAPERMORPH_VOICES"].strip()).expanduser())
+    paths.extend(Path(p).expanduser() for p in _VOICE_CONFIG_PATHS)
+    # Apply lower-priority files first so higher-priority files (PAPERMORPH_VOICES > papermorph > video-explainer-tw) win.
+    for path in reversed(paths):
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except Exception as e:
+            print(f"WARNING {path}: could not read voices.json ({e}); skipped", file=sys.stderr)
+            continue
+        section = data.get("gemini", data) if isinstance(data, dict) else {}
+        if isinstance(section, dict):
+            out.update(section)
+    return out
+
+
+def _expand_alias_entry(entry) -> tuple[str, str]:
+    if isinstance(entry, dict):
+        return str(entry.get("voice") or "Kore").strip(), str(entry.get("style") or "").strip()
+    if isinstance(entry, (list, tuple)) and len(entry) >= 2:
+        return str(entry[0] or "Kore").strip(), str(entry[1] or "").strip()
+    if isinstance(entry, str):
+        raw = entry.strip()
+        if raw.lower().startswith("gemini:"):
+            raw = raw.split(":", 1)[1].strip()
+        if "|" in raw:
+            v, s = raw.split("|", 1)
+            return v.strip() or "Kore", s.strip()
+        return raw or "Kore", ""
+    return "Kore", ""
+
+
+def resolve_gemini_voice(voice: str, style: str = "", custom_voices: dict | None = None) -> tuple[str, str]:
+    """Expand a Gemini voice spec (custom voices.json > built-in preset > direct voice, with optional 'gemini:' or 'voice|style')."""
     raw = str(voice or "Kore").strip()
     if raw.lower().startswith("gemini:"):
         raw = raw.split(":", 1)[1].strip() or "Kore"
     inline_style = ""
     if "|" in raw:
         raw, inline_style = (s.strip() for s in raw.split("|", 1))
-    hit = GEMINI_PRESETS.get(raw) or GEMINI_PRESETS.get(raw.lower())
-    if hit:
-        voice_id, preset_style = hit
+    custom = load_custom_voices() if custom_voices is None else custom_voices
+    hit = custom.get(raw) if raw in custom else custom.get(raw.lower())
+    if hit is not None:
+        voice_id, preset_style = _expand_alias_entry(hit)
     else:
-        voice_id, preset_style = raw or "Kore", ""
+        builtin = GEMINI_PRESETS.get(raw) or GEMINI_PRESETS.get(raw.lower())
+        if builtin:
+            voice_id, preset_style = builtin
+        else:
+            voice_id, preset_style = raw or "Kore", ""
     final_style = str(style or "").strip() or inline_style or preset_style
     return voice_id, final_style
+
+
+def _gemini_404_hint(voice_id: str, msg: str) -> str:
+    if voice_id.startswith("voice_") and ("404" in msg or "not_found" in msg.lower()):
+        return (
+            f"\nhint: custom voice {voice_id!r} belongs to the GCP project that created it. "
+            "Put that project's GEMINI_API_KEY in ~/.config/papermorph/.env (or project .env), "
+            "remap the alias in ~/.config/papermorph/voices.json, or switch to a portable prebuilt preset "
+            "(tw-female, tw-male, tw-bright, Kore, Charon, Aoede)."
+        )
+    return ""
 
 
 def gemini_api_key(start_dir=None) -> str | None:
@@ -300,7 +380,7 @@ def synth_gemini_cli(text: str, voice_id: str, model: str, style_prompt: str, ou
         msg = (p.stderr or p.stdout or "").strip()[-800:]
         if key:
             msg = msg.replace(key, "[redacted]")
-        raise SystemExit(f"gemini-api tts failed (exit {p.returncode}):\n{msg}")
+        raise SystemExit(f"gemini-api tts failed (exit {p.returncode}):\n{msg}{_gemini_404_hint(voice_id, msg)}")
     if not out_wav.is_file() or out_wav.stat().st_size == 0:
         printed = (p.stdout or "").strip().splitlines()
         if printed and Path(printed[-1].strip()).is_file():
@@ -338,7 +418,7 @@ def synth_gemini_http(text: str, voice_id: str, model: str, style_prompt: str, o
             payload = json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
         msg = e.read().decode(errors="replace")[:600].replace(key, "[redacted]")
-        raise SystemExit(f"Gemini TTS HTTP {e.code}: {msg}") from None
+        raise SystemExit(f"Gemini TTS HTTP {e.code}: {msg}{_gemini_404_hint(voice_id, f'{e.code} {msg}')}") from None
     except Exception as e:
         raise SystemExit(f"Gemini TTS request failed: {str(e).replace(key, '[redacted]')}") from None
     for step in payload.get("steps", []):
