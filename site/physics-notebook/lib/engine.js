@@ -43,6 +43,8 @@ const TRANSLATIONS = {
     realRingIsEmpty: '{x}: every real number is rational or irrational, so that space has no numbers of its own.',
     ringsRight: '{r} of {n} in the right ring.', ringsShown: 'every number is now in its smallest ring.',
     chipPlaced: '{x}, placed in {ring}', chipNotPlaced: '{x}, not placed', pointLabel: 'The point {v}', answerBox: 'Answer',
+    numerator: 'Numerator', denominator: 'Denominator', hintTypeFracBox: 'enter numerator and denominator, ',
+    canReduce: 'Can still be reduced to ', mustReduce: 'Reduce the fraction to lowest terms.',
     stepsLeftOfZero: '{n} steps left of 0',
     natural: 'Natural', whole: 'Whole', integers: 'Integers', rational: 'Rational', irrational: 'Irrational', real: 'Real', integerColumn: 'Integer',
     trueLabel: 'True', falseLabel: 'False',
@@ -81,6 +83,8 @@ const TRANSLATIONS = {
     realRingIsEmpty: '{x}: каждое действительное число рационально или иррационально, поэтому своих чисел у этой области нет.',
     ringsRight: 'В нужном круге: {r} из {n}.', ringsShown: 'каждое число теперь в своём наименьшем круге.',
     chipPlaced: '{x}, в круге «{ring}»', chipNotPlaced: '{x}, не размещено', pointLabel: 'Точка {v}', answerBox: 'Ответ',
+    numerator: 'Числитель', denominator: 'Знаменатель', hintTypeFracBox: 'введите числитель и знаменатель, ',
+    canReduce: 'Можно сократить до ', mustReduce: 'Сократите дробь до несократимой.',
     stepsLeftOfZero: { one: '{n} шаг влево от 0', few: '{n} шага влево от 0', many: '{n} шагов влево от 0', other: '{n} шага влево от 0' },
     natural: 'Натуральные', whole: 'Целые неотрицательные', integers: 'Целые', rational: 'Рациональные', irrational: 'Иррациональные', real: 'Действительные', integerColumn: 'Целые',
     trueLabel: 'Верно', falseLabel: 'Неверно',
@@ -117,12 +121,52 @@ const TRANSLATIONS = {
     realRingIsEmpty: '{x}：每个实数不是有理数就是无理数，所以这一块没有只属于它的数。',
     ringsRight: '{n} 个中有 {r} 个放在了正确的圆环里。', ringsShown: '每个数现在都在它所属的最小圆环里。',
     chipPlaced: '{x}，放在「{ring}」', chipNotPlaced: '{x}，未放置', pointLabel: '点 {v}', answerBox: '答案',
+    numerator: '分子', denominator: '分母', hintTypeFracBox: '在上下两格填入分子和分母，',
+    canReduce: '还可以约分，约到最简是 ', mustReduce: '还可以约分，请约成最简分数。',
     stepsLeftOfZero: '0 左边 {n} 步',
     natural: '正整数', whole: '非负整数', integers: '整数', rational: '有理数', irrational: '无理数', real: '实数', integerColumn: '整数',
     trueLabel: '对', falseLabel: '错',
     chapterComplete: '第 {n} 章完成', quickChecks: '小测', chapterPractice: '本章练习', sources: '本章引用的文献', opensSource: '{label}，在新标签页中打开来源',
     theEnd: '完', aiIllustration: 'AI 插图',
     firstTryScore: '{name}：第一次就答对 {r} / {t}。', notAttempted: '{name}：未作答。',
+    watchAgain: '再看一遍', nextChapter: '下一章',
+  },
+  'zh-tw': {
+    decimalSign: '.', stageLabel: '課程動畫', stageLabelTitled: '課程動畫：{title}',
+    shortcuts: '鍵盤快速鍵', lesson: '課程', questions: '題目',
+    helpPlay: '播放或暫停', helpStep: '上一步或下一步', helpStepInQuestion: '答題時切換步驟', helpRestart: '從頭開始',
+    helpCaptions: '開啟或關閉字幕', helpSpeed: '減速或加速', helpFullScreen: '全螢幕', helpList: '顯示此清單',
+    helpChoose: '選擇答案或圓環', helpTrueFalse: '對或錯', helpRows: '在各列之間移動',
+    helpNumberLine: '在數線上移動，或選一個數來分類', helpEnter: '檢查，然後繼續',
+    helpShowAnswer: '顯示答案', helpLeaveBox: '離開作答欄', helpClose: '按 {key} 關閉。',
+    paused: '已暫停。按空白鍵或點擊繼續。',
+    soundFailed: '聲音無法播放。課程將搭配畫面上的文字繼續。',
+    startLesson: '開始上課', startFilm: '播放', aboutMinutesFilm: '約 {n} 分鐘，有配音。', coverKeys: '按 {space} 開始，按 {help} 查看快速鍵。', spaceKey: '空白鍵',
+    chapterNumber: '第 {n} 章', aboutMinutes: '約 {n} 分鐘，含配音與隨堂測驗。',
+    allChapters: '全部章節', playLabel: '播放或暫停（空白鍵）', backLabel: '上一步（左方向鍵）', restartLabel: '重新開始本課',
+    checksInLesson: '隨堂測驗與練習在互動課程裡。',
+    volumeLabel: '調整音量', volumeTitle: '音量（0 為靜音）', volumeSlider: '音量',
+    helpLabel: '鍵盤快速鍵（?）', speedLabel: '播放速度（< 和 >）', captionsLabel: '字幕（C）', fullScreenLabel: '全螢幕', goToStep: '跳到第 {n} 步：{title}',
+    quickCheck: '隨堂測驗', countOf: '第 {k}/{n} 題', check: '檢查', showAnswer: '顯示答案', nextQuestion: '下一題', continue: '繼續',
+    correct: '正確。', notQuite: '還不對。', answerPrefix: '答案：', keysPrefix: '按鍵：',
+    hintMove: ' 移動，', hintChoose: ' 選擇', hintChooseOrClickGrid: ' 選擇，或點擊網格', hintMoveAlongLine: ' 沿數線移動，',
+    hintChooseOrClick: ' 選擇，或點擊', hintRow: ' 換列，', hintTypeFraction: '可輸入 3/4 或 −2 1/4 這樣的數，', hintTypeNumber: '輸入數字，',
+    hintTypeDecimal: '輸入數字，', hintNextBox: ' 下一個作答欄，', hintCheck: ' 檢查，', hintLeaveBox: ' 離開作答欄',
+    hintPickNumber: ' 選一個數，', hintPickRing: ' 選它所在的圓環',
+    rowsRight: '{n} 列中對了 {r} 列。改正標 ✗ 的列，再檢查一次。',
+    choicesShown: '正確選項已經選上。', numbersShown: '正確的數已經填上。',
+    notPlacedYet: '{x} 還沒有放好。',
+    realRingIsEmpty: '{x}：每個實數不是有理數就是無理數，所以這一塊沒有只屬於它的數。',
+    ringsRight: '{n} 個中有 {r} 個放在正確的圓環裡。', ringsShown: '每個數現在都在它所屬的最小圓環裡。',
+    chipPlaced: '{x}，放在「{ring}」', chipNotPlaced: '{x}，未放置', pointLabel: '點 {v}', answerBox: '答案',
+    numerator: '分子', denominator: '分母', hintTypeFracBox: '在上下兩格填入分子與分母，',
+    canReduce: '還可以約分，約到最簡是 ', mustReduce: '還可以約分，請約成最簡分數。',
+    stepsLeftOfZero: '0 左邊 {n} 步',
+    natural: '正整數', whole: '非負整數', integers: '整數', rational: '有理數', irrational: '無理數', real: '實數', integerColumn: '整數',
+    trueLabel: '對', falseLabel: '錯',
+    chapterComplete: '第 {n} 章完成', quickChecks: '隨堂測驗', chapterPractice: '本章練習', sources: '本章引用的文獻', opensSource: '{label}，在新分頁中開啟來源',
+    theEnd: '完', aiIllustration: 'AI 插圖',
+    firstTryScore: '{name}：第一次就答對 {r} / {t}。', notAttempted: '{name}：未作答。',
     watchAgain: '再看一遍', nextChapter: '下一章',
   },
   ja: {
@@ -153,6 +197,8 @@ const TRANSLATIONS = {
     realRingIsEmpty: '{x}：実数はどれも有理数か無理数なので、この部分だけに入る数はありません。',
     ringsRight: '{n} 個中 {r} 個が正しい輪に入っています。', ringsShown: 'どの数も、入るいちばん小さい輪に移しました。',
     chipPlaced: '{x}、「{ring}」に配置', chipNotPlaced: '{x}、未配置', pointLabel: '点 {v}', answerBox: '答え',
+    numerator: '分子', denominator: '分母', hintTypeFracBox: '上下の欄に分子と分母を入力、',
+    canReduce: '約分すると ', mustReduce: 'これ以上約分できない形にしてください。',
     stepsLeftOfZero: '0 から左へ {n}',
     natural: '自然数', whole: '0 以上の整数', integers: '整数', rational: '有理数', irrational: '無理数', real: '実数', integerColumn: '整数',
     trueLabel: '正しい', falseLabel: '誤り',
@@ -196,6 +242,8 @@ const TRANSLATIONS = {
     realRingIsEmpty: '{x}: كل عدد حقيقي إما نسبي أو غير نسبي، لذلك لا توجد أعداد خاصة بهذه المنطقة.',
     ringsRight: '{r} من {n} في الدائرة الصحيحة.', ringsShown: 'كل عدد الآن في أصغر دائرة تحتويه.',
     chipPlaced: '{x}، موضوع في {ring}', chipNotPlaced: '{x}، لم يوضع', pointLabel: 'النقطة {v}', answerBox: 'الإجابة',
+    numerator: 'البسط', denominator: 'المقام', hintTypeFracBox: 'اكتب البسط والمقام، ',
+    canReduce: 'يمكن تبسيطه إلى ', mustReduce: 'بسّط الكسر إلى أبسط صورة.',
     stepsLeftOfZero: { one: 'خطوة واحدة يسار 0', two: 'خطوتان يسار 0', few: '{n} خطوات يسار 0', many: '{n} خطوة يسار 0', other: '{n} خطوة يسار 0' },
     natural: 'الطبيعية', whole: 'الكلية', integers: 'الصحيحة', rational: 'النسبية', irrational: 'غير النسبية', real: 'الحقيقية', integerColumn: 'صحيح',
     trueLabel: 'صواب', falseLabel: 'خطأ',
@@ -210,17 +258,24 @@ const PORTRAIT = document.documentElement.dataset.stage === 'portrait';
 const SW = PORTRAIT ? 900 : 1600, SH = PORTRAIT ? 1600 : 900;
 document.documentElement.style.setProperty('--sw', SW + 'px');
 document.documentElement.style.setProperty('--sh', SH + 'px');
-const LANGUAGE = (document.documentElement.lang || 'en').toLowerCase().split('-')[0];
+const LANG_TAG = (document.documentElement.lang || 'en').trim().toLowerCase().replace(/_/g, '-');
+const LANG_BASE = LANG_TAG.split('-')[0];
+const LANG_CHAIN = [
+  LANG_TAG,
+  ...(/^zh-(?:hant|tw|hk|mo)(?:-|$)/.test(LANG_TAG) ? ['zh-tw'] : []),
+  LANG_BASE,
+];
+const LANGUAGE = LANG_CHAIN.find(l => l in TRANSLATIONS) || LANG_BASE;
 // Interface languages written right to left. Their text reads from the right while the stage and the timeline keep
 // their left-to-right geometry (engine.css), so drawings, seeking and the arrow keys mean the same in every language.
 // A page that sets <html dir> itself keeps it. contents.js has the same list: keep the two in step.
 const RTL_LANGUAGES = ['ar', 'he', 'fa', 'ur'];   // contents.js and new_book.py have the same list
-if (!document.documentElement.dir && RTL_LANGUAGES.includes(LANGUAGE)) document.documentElement.dir = 'rtl';
+if (!document.documentElement.dir && RTL_LANGUAGES.includes(LANG_BASE)) document.documentElement.dir = 'rtl';
 const pluralRules = {};
 // Interface text in LANGUAGE: translate('chapterNumber', { n: 3 }) → 'Chapter 3'. Chapters may use it too, e.g. for practice labels.
 // contents.js has its own copy for the contents page: keep the two in step.
 function translate(key, vars = {}) {
-  const language = TRANSLATIONS[LANGUAGE]?.[key] !== undefined ? LANGUAGE : 'en';
+  const language = LANG_CHAIN.find(l => TRANSLATIONS[l]?.[key] !== undefined) || 'en';
   let text = TRANSLATIONS[language][key] ?? key;
   if (typeof text === 'object') {
     try { pluralRules[language] ??= new Intl.PluralRules(language); } catch { pluralRules[language] = new Intl.PluralRules('en'); }
@@ -1542,12 +1597,26 @@ function rat(str) {
 }
 const gcd = (a, b) => { a = Math.abs(a); b = Math.abs(b); while (b) [a, b] = [b, a % b]; return a; };
 const lowest = ([n, d]) => gcd(n, d) === 1;
-// Fill-in boxes inside math. rows: [{ parts: [math parts and { box: '21' }], why, hint?, fx? }].
+// Exact value of a stacked numerator/denominator fraction input: accepts ASCII, full-width and Arabic-Indic digits.
+function fracVal(numStr, denStr) {
+  const clean = s => String(s).trim()
+    .replace(/[\uFF10-\uFF19]/g, d => String(d.charCodeAt(0) - 0xFF10))
+    .replace(/[٠-٩۰-۹]/g, d => String(d.charCodeAt(0) & 15))
+    .replace(/^[−–－]/, '-');
+  const ns = clean(numStr), ds = clean(denStr);
+  if (!/^-?\d+$/.test(ns) || !/^-?\d+$/.test(ds)) return null;
+  let n = Number(ns), d = Number(ds);
+  if (!Number.isSafeInteger(n) || !Number.isSafeInteger(d) || d === 0) return null;
+  if (d < 0) { n = -n; d = -d; }
+  return [n, d];
+}
+// Fill-in boxes inside math. rows: [{ parts: [math parts, { box: '21' } and/or { frac: '3/4', lowest?: true }], why, hint?, fx? }].
 // test(values), when given, judges the whole row from the typed numbers (e.g. a factor pair in either order); the boxes' answers are still what Show answer fills in.
 // Answers are exact numbers: "−5", "-5", "0.5", "3/4" and "2 1/4" all work, and equal values match ("6/8" = "3/4")
-// unless the box has lowest: true. hint is shown after a wrong try, why after a right one.
+// unless the box has lowest: true. { frac: '3/4' } renders stacked numerator/denominator numeric inputs, reminding when an
+// accepted answer can still be reduced (or rejecting it when lowest: true). hint is shown after a wrong try, why after a right one.
 const blanks = rowsIn => (body, api) => {
-  const all = [];
+  const all = [], fracs = [];
   const rows = rowsIn.map(it => {
     const line = h('div', 'bline'), mark = h('span', 'mark'), why = h('div', 'why');
     let run = [];
@@ -1565,53 +1634,107 @@ const blanks = rowsIn => (body, api) => {
         line.append(b);
         boxes.push(b);
         all.push(b);
+      } else if (p && p.frac !== undefined) {
+        flush();
+        const ans = String(p.frac), [ansN, ansD = '1'] = ans.split('/').map(s => s.trim());
+        const w = `${Math.max(2, ansN.length, ansD.length) + 1.5}ch`;
+        const mkIn = (cls, label, val) => {
+          const inp = h('input', 'box ' + cls);
+          Object.assign(inp, { type: 'text', inputMode: /^[-−–]/.test(val) ? 'text' : 'numeric', autocomplete: 'off', spellcheck: false });
+          inp.setAttribute('aria-label', label);
+          inp.style.width = w;
+          return inp;
+        };
+        const num = mkIn('fbox-num', translate('numerator'), ansN), den = mkIn('fbox-den', translate('denominator'), ansD);
+        num.addEventListener('keydown', e => { if (e.key === 'ArrowDown') { e.preventDefault(); den.focus(); } });
+        den.addEventListener('keydown', e => { if (e.key === 'ArrowUp') { e.preventDefault(); num.focus(); } });
+        const bar = h('span', 'fbox-bar');
+        bar.setAttribute('aria-hidden', 'true');
+        line.append(h('span', 'fbox', [num, bar, den]));
+        const entry = { frac: true, num, den, ans, ansN, ansD, lowest: !!p.lowest };
+        boxes.push(entry);
+        fracs.push(entry);
+        all.push(num, den);
       } else run.push(p);
     }
     flush();
     line.append(mark);
     body.append(h('div', 'brow', [line, why]));
-    return { it, boxes, mark, why, played: false };
+    return { it, boxes, mark, why, played: false, needReduce: false, reminders: [] };
   });
   body.classList.add('blanks');
   const single = rows.length === 1;
-  const judge = r => {
-    let ok = true;
+  const markEls = (b, good) => (b.frac ? [b.num, b.den] : [b]).forEach(el => { el.classList.toggle('good', good); el.classList.toggle('bad', !good); });
+  const judge = (r, revealed = false) => {
+    let ok = true, wrongVal = false, needReduce = false;
+    const reminders = [];
     if (r.it.test) {               // the row is judged as a whole, e.g. two factors in either order
-      const vals = r.boxes.map(b => rat(b.value));
+      const vals = r.boxes.map(b => b.frac ? fracVal(b.num.value, b.den.value) : rat(b.value));
       ok = vals.every(Boolean) && !!r.it.test(vals.map(([n, d]) => n / d));
-      r.boxes.forEach(b => { b.classList.toggle('good', ok); b.classList.toggle('bad', !ok); });
+      r.boxes.forEach(b => markEls(b, ok));
     } else for (const b of r.boxes) {
-      const want = rat(b.dataset.ans), got = rat(b.value);
-      const good = !!got && !!want && BigInt(got[0]) * BigInt(want[1]) === BigInt(want[0]) * BigInt(got[1]) && (!b.dataset.lowest || lowest(got));
-      b.classList.toggle('good', good);
-      b.classList.toggle('bad', !good);
+      const want = rat(b.frac ? b.ans : b.dataset.ans);
+      const got = b.frac ? fracVal(b.num.value, b.den.value) : rat(b.value);
+      const eq = !!got && !!want && BigInt(got[0]) * BigInt(want[1]) === BigInt(want[0]) * BigInt(got[1]);
+      const unreduced = eq && got[0] !== 0 && !lowest(got);
+      const reqLowest = b.frac ? b.lowest : !!b.dataset.lowest;
+      const good = eq && (!reqLowest || !unreduced);
+      markEls(b, good);
+      if (!eq) wrongVal = true;
+      else if (unreduced && reqLowest) needReduce = true;
+      else if (b.frac && unreduced && !revealed) {
+        const g = gcd(got[0], got[1]), rn = got[0] / g, rd = got[1] / g;
+        reminders.push([translate('canReduce'), rd === 1 ? $m(String(rn)) : $m(F(rn, rd))]);
+      }
       ok = ok && good;
     }
+    r.needReduce = !ok && needReduce && !wrongVal;
+    r.reminders = reminders;
     r.mark.className = 'mark ' + (ok ? 'good' : 'bad');
     r.mark.textContent = ok ? '✓' : '✗';
-    r.why.replaceChildren(ok || single ? '' : rich(r.it.hint ?? r.it.why, 20));
+    r.why.replaceChildren(single ? '' : !ok ? rich(r.needReduce ? [translate('mustReduce')] : (r.it.hint ?? r.it.why), 20)
+      : reminders.length ? rich(reminders[0], 20) : '');
     if (ok && !r.played) { r.played = true; r.it.fx?.(); }
     return ok;
   };
   // not on the frame ?beat=N opens before the lesson has started: there Space starts it rather than typing a space
   requestAnimationFrame(() => { if (P.started) all[0]?.focus({ preventScroll: true }); });
+  const plainBoxes = all.filter(b => b.dataset.ans !== undefined);
   return {
     check() {
-      const right = rows.filter(judge).length, done = right === rows.length;
-      const msg = single ? (done ? rows[0].it.why : rows[0].it.hint ?? rows[0].it.why)
-        : done ? [] : [translate('rowsRight', { r: right, n: rows.length })];
+      const right = rows.filter(r => judge(r, false)).length, done = right === rows.length;
+      let msg;
+      if (single) {
+        if (done) msg = rows[0].reminders.length ? [...(rows[0].it.why ? [...[].concat(rows[0].it.why), ' '] : []), ...rows[0].reminders[0]] : rows[0].it.why;
+        else msg = rows[0].needReduce ? [translate('mustReduce')] : rows[0].it.hint ?? rows[0].it.why;
+      } else msg = done ? [] : [translate('rowsRight', { r: right, n: rows.length })];
       api.grade(done, msg, { right, total: rows.length });
     },
     reveal() {
       for (const r of rows) {
-        r.boxes.forEach(b => { b.value = b.dataset.ans.replace('-', '−'); });   // shown exactly as authored
-        judge(r);
+        r.boxes.forEach(b => {
+          if (b.frac) { b.num.value = b.ansN.replace('-', '−'); b.den.value = b.ansD.replace('-', '−'); }
+          else b.value = b.dataset.ans.replace('-', '−');   // shown exactly as authored
+        });
+        judge(r, true);
         if (!single) r.why.replaceChildren(rich(r.it.why, 20));
       }
       return single ? rows[0].it.why : translate('numbersShown');
     },
     lock() { all.forEach(b => { b.disabled = true; }); },
-    hint: [translate(all.some(b => b.dataset.ans.includes('/')) ? 'hintTypeFraction' : all.some(b => /[.,]/.test(b.dataset.ans)) ? 'hintTypeDecimal' : 'hintTypeNumber'),
+    key(e) {
+      const f = fracs.find(x => x.num === document.activeElement || x.den === document.activeElement);
+      if (!f) return false;
+      if ((e.key === 'ArrowDown' && document.activeElement === f.num) ||
+          (e.key === 'Enter' && document.activeElement === f.num && f.num.value.trim() && !f.den.value.trim())) {
+        e.preventDefault(); f.den.focus(); return true;
+      }
+      if (e.key === 'ArrowUp' && document.activeElement === f.den) { e.preventDefault(); f.num.focus(); return true; }
+      return false;
+    },
+    hint: [translate(plainBoxes.some(b => b.dataset.ans.includes('/')) ? 'hintTypeFraction'
+      : fracs.length ? 'hintTypeFracBox'
+      : plainBoxes.some(b => /[.,]/.test(b.dataset.ans)) ? 'hintTypeDecimal' : 'hintTypeNumber'),
       kbd('Tab'), translate('hintNextBox'), kbd('Enter'), translate('hintCheck'), kbd('Esc'), translate('hintLeaveBox')],
   };
 };

@@ -27,7 +27,8 @@ TEMPLATES = SKILL / "assets/templates"
 TIMING = {"dur": 30, "marks": {"sub": 1, "note": 2, "w1": 3, "w2": 4}, "cues": []}
 TIMINGS = "const TIMINGS = " + json.dumps({beat: TIMING for beat in ("intro", "idea", "q1", "wrap", "final1", "finish")})
 # Page variants: (html lang, engine and book template from BASE_REF instead of the working tree).
-VARIANTS = {"base": ("en", True), "en": ("en", False), "ru": ("ru", False), "zh": ("zh", False), "ja": ("ja", False), "de": ("de", False),
+VARIANTS = {"base": ("en", True), "en": ("en", False), "ru": ("ru", False), "zh": ("zh", False),
+            "zh-tw": ("zh-TW", False), "zh-hant-tw": ("zh-Hant-TW", False), "ja": ("ja", False), "de": ("de", False),
             "ar": ("ar", False), "ar-maths": ("ar", False)}
 # A variant's chapter title in place of the template's (the cover sets it in boot())
 TITLES = {"ar-maths": "حل 5 + x = 7"}
@@ -301,6 +302,85 @@ async def check_cjk(browser, errors):
         assert await text(".ch small") == minutes
         await page.close()
     print("PASS Chinese and Japanese lesson cover and book contents")
+
+
+async def check_zh_tw(browser, errors):
+    for variant in ("zh-tw", "zh-hant-tw"):
+        page = await open_lesson(browser, variant, errors)
+        text = lambda selector: page.locator(selector).first.text_content()
+        assert await page.evaluate("LANGUAGE === 'zh-tw' && num(2.5) === '2.5'")
+        assert await text("#coverK") == "第 1 章"
+        assert "開始上課" in await text("#cover .go")
+        assert await text("#coverMeta") == "約 8 分鐘，含配音與隨堂測驗。"
+        assert "空白鍵" in await text("#cover small")
+        assert await page.locator("#help h2").text_content() == "鍵盤快速鍵"
+        assert await page.get_attribute("#bFull", "aria-label") == "全螢幕"
+        ui_font = await page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--ui')")
+        assert "LXGW WenKai TC" in ui_font and "Iansui" in ui_font and "PingFang TC" in ui_font, ui_font
+        assert "LXGW WenKai TC" in await page.locator(".cover-t").evaluate("e => getComputedStyle(e).fontFamily")
+        assert "PingFang TC" in await page.locator("#cover .go").evaluate("e => getComputedStyle(e).fontFamily")
+        await page.evaluate("seek(2, false)")
+        await page.wait_for_timeout(200)
+        assert await text(".card .kicker") == "隨堂測驗"
+        assert "PingFang TC" in await page.locator(".card .btn").first.evaluate("e => getComputedStyle(e).fontFamily")
+
+        if variant == "zh-tw":
+            # Stacked two-box fraction input ({ frac: '3/4' }): labels, numeric keypad, arrow/Enter navigation,
+            # equivalent unreduced reminder, lowest: true rejection, invalid denominator, and Show answer.
+            await page.evaluate("""hideCover(); clearCards(); quiz(SCREEN, [
+              { id: 'x-frac', prompt: ['算算看'], build: blanks([{ parts: [F(1, 2), ' + ', F(1, 4), ' = ', { frac: '3/4' }], why: '對了。' }]) },
+              { id: 'x-low', prompt: ['填最簡分數'], build: blanks([{ parts: [{ frac: '3/4', lowest: true }], why: '已約到最簡。' }]) },
+            ], () => { window.fracQuizDone = true; })""")
+            await page.wait_for_timeout(100)
+            num_in, den_in = page.locator(".fbox-num"), page.locator(".fbox-den")
+            assert await num_in.get_attribute("aria-label") == "分子"
+            assert await den_in.get_attribute("aria-label") == "分母"
+            assert await num_in.get_attribute("inputmode") == "numeric"
+            assert await den_in.get_attribute("inputmode") == "numeric"
+            assert "在上下兩格填入分子與分母" in await text(".card .keys")
+            # Enter on non-empty numerator with empty denominator moves to denominator; ArrowUp/ArrowDown move between them.
+            await num_in.fill("６")
+            await num_in.press("Enter")
+            assert await den_in.evaluate("e => document.activeElement === e"), "Enter should move focus to denominator"
+            await den_in.press("ArrowUp")
+            assert await num_in.evaluate("e => document.activeElement === e"), "ArrowUp should move focus to numerator"
+            await num_in.press("ArrowDown")
+            assert await den_in.evaluate("e => document.activeElement === e"), "ArrowDown should move focus to denominator"
+            # Full-width digits ６/８ accepted as equivalent to 3/4 with unreduced stacked-fraction reminder.
+            await den_in.fill("８")
+            await den_in.press("Enter")
+            fb_text = await text(".card .fb")
+            assert fb_text.startswith("正確。") and "還可以約分，約到最簡是" in fb_text, fb_text
+            assert await page.locator(".card .fb svg.m").count() == 1
+            # Next question: lowest: true rejects unreduced 6/8 and denominator 0, then Show answer fills 3 and 4.
+            await page.keyboard.press("Enter")
+            await num_in.fill("6")
+            await den_in.fill("8")
+            await den_in.press("Enter")
+            fb_low = await text(".card .fb")
+            assert fb_low.startswith("還不對。") and "請約成最簡分數" in fb_low, fb_low
+            await num_in.fill("3")
+            await den_in.fill("0")
+            await den_in.press("Enter")
+            assert (await text(".card .fb")).startswith("還不對。")
+            await page.locator(".card .acts button", has_text="顯示答案").click()
+            assert await num_in.input_value() == "3" and await den_in.input_value() == "4"
+        await page.close()
+
+        page = await open_page(browser, f"{variant}/", errors)
+        text = lambda selector: page.locator(selector).first.text_content()
+        assert (await text("#cover .btn.go")).startswith("開啟這本書")
+        assert await text("#meta") == "1 章，1 個單元，有配音", await text("#meta")
+        assert await text(".unit h2 span") == "第 1 單元"
+        assert await text(".ch small") == "8 分鐘"
+        assert await page.locator(".home").get_attribute("aria-label") == "返回封面"
+        c_ui = await page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--ui')")
+        c_book = await page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--book')")
+        assert "LXGW WenKai TC" in c_ui and "Iansui" in c_ui, c_ui
+        assert "LXGW WenKai TC" in c_book and "Songti TC" in c_book, c_book
+        assert "PingFang TC" in await page.locator("#cover .btn.go").evaluate("e => getComputedStyle(e).fontFamily")
+        await page.close()
+    print("PASS Traditional Chinese (zh-TW, zh-Hant-TW): lesson UI, quick check, stacked fraction input, fonts, cover and contents")
 
 
 async def check_arabic_lesson(browser, errors):
@@ -596,6 +676,7 @@ async def main():
         await check_other_language(browser, errors)
         await check_russian_book(browser, errors)
         await check_cjk(browser, errors)
+        await check_zh_tw(browser, errors)
         await check_arabic_lesson(browser, errors)
         await check_arabic_book(browser, errors)
         await check_arabic_maths(browser, errors)

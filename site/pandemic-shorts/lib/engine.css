@@ -170,6 +170,12 @@ button[hidden] { display: none; }
 .box.good { border-color: var(--good); }
 .box.bad { border-color: var(--bad); }
 .box:disabled { opacity: 1; }
+/* Stacked numerator/denominator fraction input inside blanks() ({ frac: '3/4' }). */
+.fbox { display: inline-flex; flex-direction: column; align-items: stretch; vertical-align: middle; margin: 0 8px; gap: 5px; }
+.fbox .box { height: 44px; margin: 0; font-size: 28px; vertical-align: baseline; border: 2px solid var(--quiz); border-radius: 8px; }
+.fbox .box.good { border-color: var(--good); }
+.fbox .box.bad { border-color: var(--bad); }
+.fbox-bar { height: 3px; border-radius: 2px; background: currentColor; }
 kbd { display: inline-block; min-width: 1.5em; padding: 0 .4em; margin-inline-start: .5em; border: 1.5px solid currentColor; border-radius: 6px; font: 600 .7em/1.5 var(--ui); text-align: center; vertical-align: .12em; opacity: .6; }
 .opt kbd { margin: 0; margin-inline-end: .6em; }
 .keys { margin: 6px 0 0; font-size: 18px; color: var(--dim); }
@@ -307,3 +313,12 @@ a.btn { text-decoration: none; display: inline-block; }
 :where(:root:lang(ar)) { --ui: "Segoe UI", "SF Arabic", "Geeza Pro", "Noto Sans Arabic", Tahoma, sans-serif; }
 [dir="rtl"] :is(.cover-k, .fin .kicker, .fin .srcs h2) { letter-spacing: 0; }
 :root:lang(ar) .cover-t, :root:lang(ar) .fin .prompt { font-family: "Noto Naskh Arabic", "Traditional Arabic", "Times New Roman", serif; }
+/* Traditional Chinese (Taiwan): offline-safe Kai/handwriting stack for body & titles, crisp sans-serif for controls.
+   A book's own lib/book.css :root still wins (these have no specificity). */
+:where(:root:lang(zh-Hant), :root:lang(zh-TW)) {
+  --ui: "LXGW WenKai TC", "Iansui", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  --ui-sans: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+}
+:where(:root:lang(zh-Hant), :root:lang(zh-TW)) :is(button:not(.cover), .cover .go, kbd) { font-family: var(--ui-sans); }
+:where(:root:lang(zh-Hant), :root:lang(zh-TW)) .cover-t,
+:where(:root:lang(zh-Hant), :root:lang(zh-TW)) .fin .prompt { font-family: "LXGW WenKai TC", "Iansui", "Songti TC", "Noto Serif TC", "PMingLiU", serif; }

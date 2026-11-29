@@ -65,7 +65,16 @@ from silence import silences
 import level as lv
 
 TAG = re.compile(r"(?<!\[)\[[^\[\]]+\](?!\])")   # a v4 audio tag, not a [[mark]]
+LANG_RE = re.compile(r"[a-z]{2,3}(?:-[A-Za-z0-9]+)*")
 PRICE = 0.00008   # USD per character
+
+
+def narration_language(path):
+    """Language tag from narration.<lang>.json, returning (tag, whisper_lang) or exiting if invalid."""
+    tag = pathlib.Path(path).stem.split(".")[-1]
+    if not LANG_RE.fullmatch(tag):   # Whisper is told the language: "narration" would stop it with a ValueError
+        sys.exit(f"{path}: name the file narration.<language>.json (narration.en.json, narration.zh.json, narration.zh-TW.json); the transcript's language comes from it")
+    return tag, tag.split("-")[0].lower()
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("narration"); ap.add_argument("out")
@@ -83,9 +92,7 @@ spec = json.loads(pathlib.Path(a.narration).read_text(encoding="utf-8-sig"))
 tempo = a.tempo or spec.get("tempo", 1)
 if not .5 <= tempo <= 2: sys.exit(f"--tempo {tempo}: give 0.5 to 2")
 model = a.model or spec.get("model", "elevenlabs/eleven-v4")
-lang = pathlib.Path(a.narration).stem.split(".")[-1]
-if not re.fullmatch(r"[a-z]{2,3}", lang):   # Whisper is told the language: "narration" would stop it with a ValueError
-    sys.exit(f"{a.narration}: name the file narration.<language>.json (narration.en.json, narration.zh.json); the transcript's language comes from it")
+lang, whisper_lang = narration_language(a.narration)
 out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
 cache = pathlib.Path(a.narration).parent / ".eleven"; cache.mkdir(exist_ok=True)
 only = set(filter(None, a.only.split(",")))
@@ -220,14 +227,14 @@ for beat, voice, sub, clean, marks, shown, cached, fresh, af in beats:
     if cut: print(f"{beat}: pauses over {a.max_pause} s shortened, -{cut:.2f} s")
     if not a.no_level: print(lv.one(mp3, mp3, argparse.Namespace(lufs=a.lufs, gain=None, peak=a.peak)), flush=True)
     heard_from = raw if af else mp3
-    m = "base" if sub or lang != "en" else "base.en"
+    m = "base" if sub or whisper_lang != "en" else "base.en"
     if m not in asr:
         import numpy as np
         from faster_whisper import WhisperModel
         asr[m] = WhisperModel(m, device="cpu", compute_type="int8")
     pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", str(heard_from), "-f", "f32le", "-ac", "1", "-ar", "16000", "-"],
                          capture_output=True, check=True).stdout
-    segs, _ = asr[m].transcribe(np.frombuffer(pcm, np.float32), word_timestamps=True, language=None if sub else lang)
+    segs, _ = asr[m].transcribe(np.frombuffer(pcm, np.float32), word_timestamps=True, language=None if sub else whisper_lang)
     heard = []   # each heard word; a Chinese or Japanese one split into characters spread over its time, as the script is
     for s in segs:
         for w in s.words:
