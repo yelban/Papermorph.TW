@@ -193,6 +193,19 @@ check("gemini align: [[sub]] mark lands on 我們", tts.mark_times(g_clean, g_ma
 g_cues = tts.respell(tts.caption_cues(g_clean, aligned), g_shown, "demo")
 check("gemini align: captions & respell", g_cues, [[0.1, "第一章，分數的加法。"], [3.0, "我們一起看看 1/2 怎麼加。"]])
 
+# engine.py: when run from an external project (e.g. via a symlinked Skill), resolve this checkout's local engine/.
+eng_spec = importlib.util.spec_from_file_location("engine", ROOT / ".claude/skills/papermorph/scripts/engine.py")
+eng = importlib.util.module_from_spec(eng_spec)
+eng_spec.loader.exec_module(eng)
+import os as _os, tempfile as _tempfile
+_old_cwd = _os.getcwd()
+try:
+    with _tempfile.TemporaryDirectory() as _tmp:
+        _os.chdir(_tmp)
+        check("engine.py resolves local engine/ from external cwd", eng.source(None, Path(_tmp) / "site/book"), ROOT / "engine")
+finally:
+    _os.chdir(_old_cwd)
+
 if failures:
     print("\n".join(failures))
     sys.exit(1)

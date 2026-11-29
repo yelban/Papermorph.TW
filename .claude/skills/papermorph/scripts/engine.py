@@ -10,8 +10,9 @@
 
 The engine is not part of this skill: it is the engine/ folder of a repository, versioned by tags (engine-v2,
 engine-v2.1, ...; a new major number means books may need a change), and anyone may fork it. Without --from, the
-engine/ folder here or above the target is used (a checkout of that repository), otherwise DEFAULT, the latest release
-compatible with this Skill (its docs and the picture-book kit); the source used is printed. A release tag fetched
+engine/ folder here, above the target, or above this script (even when invoked through a symlinked skill in another
+project) is used, otherwise DEFAULT, the latest release compatible with this Skill (its docs and the picture-book
+kit); the source used is printed. A release tag fetched
 from GitHub is kept in ~/.cache/papermorph/ ($XDG_CACHE_HOME), so only the first book outside a checkout waits for it.
 Each book keeps a full copy in lib/, so it runs on its own; fix the engine at its source and sync, never edit the
 copies. lib/book.css holds the book's own settings and overrides; it is created from the default and never
@@ -62,8 +63,9 @@ def fetch(spec: str) -> Path:
 
 
 def source(spec, target):
-    if spec is None:   # the repository's engine/: here, or above the books
-        local = [d / 'engine' for d in (Path.cwd(), *target.resolve().parents) if (d / 'engine' / 'engine.js').exists()]
+    if spec is None:   # the repository's engine/: here, above the books, or above this script (including symlinked skills)
+        local = [d / 'engine' for d in (Path.cwd(), *target.resolve().parents, *Path(__file__).resolve().parents)
+                 if (d / 'engine' / 'engine.js').exists()]
         spec = str(local[0]) if local else DEFAULT
         print(f'engine source: {spec}', file=sys.stderr)
     path = Path(spec)
