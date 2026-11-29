@@ -12,6 +12,8 @@
 <p align="center">
   <a href="README.md">English README</a>
   ·
+  <a href="GUIDE.zh-TW.md">詳細使用手冊</a>
+  ·
   <a href=".claude/skills/papermorph/SKILL.md">Skill 說明</a>
   ·
   <a href=".claude/skills/papermorph/references/core/zh-tw.md">台灣繁體中文製作指南</a>
@@ -26,8 +28,9 @@
 - **原生 `zh-TW` 播放器與目錄介面**：`engine.js` 與 `contents.js` 支援完整 BCP-47 語系解析，`zh-TW`、`zh-Hant`、`zh-Hant-TW` 皆自動顯示台灣繁體介面（「隨堂測驗」「空白鍵」「鍵盤快速鍵」「全螢幕」「開啟這本書」等）。
 - **離線安全繁中楷書／手寫字型棧**：內文與標題優先採用「霞鶩文楷 TC」（`LXGW WenKai TC`）與「芫荽」（`Iansui`），未安裝時優雅退回系統繁中字型；按鈕與控制項維持清晰黑體，並可於單本書 `lib/book.css` 覆寫手寫數學字型（如清松手寫體 2）。
 - **上下兩格分數作答欄**：`blanks()` 新增 `{ frac: '3/4' }`（選配 `lowest: true`），提供分子／分母上下兩格數字輸入、鍵盤跳格、全形數字辨識、等值分數判斷與未約分提醒。
-- **台灣腔語音與 BCP-47 工具鏈**：`new_book.py --lang zh-TW` 預設配音為 Edge TTS 台灣女聲 `zh-TW-HsiaoChenNeural`（另提供男聲 `zh-TW-YunJheNeural` 與輕快女聲 `zh-TW-HsiaoYuNeural`）；`lint.py`、`tts.py` 與 `eleven.py` 皆完整支援 `zh-TW` 語系碼與檔名，不誤判外語字幕。
-- **Skill 覆蓋層與簡體殘留檢核**：新增 [references/core/zh-tw.md](.claude/skills/papermorph/references/core/zh-tw.md) 與 `check_zhtw.py`（呼叫本機 OpenCC `s2twp_jieba.json` 檢查簡體字與中國用語，自動略過網址與日文）。
+- **台灣腔語音、Gemini TTS 與 BCP-47 工具鏈**：`new_book.py --lang zh-TW` 預設配音為 Edge TTS 台灣女聲 `zh-TW-HsiaoChenNeural`（另支援男聲 `zh-TW-YunJheNeural` 與輕快女聲 `zh-TW-HsiaoYuNeural`）；`tts.py` 亦原生支援 `"engine": "gemini"`（提供不綁專案的 `tw-female`／`tw-male`／`tw-bright` 預設、本機 `~/.config/papermorph/voices.json` 別名覆寫與 Metal `whisper-cli` 對齊）；`lint.py`、`tts.py` 與 `eleven.py` 全支援 `zh-TW` 語系碼與檔名，不誤判外語字幕。
+- **外部專案 symlink 掛載相容**：外部專案以符號連結掛載 `.claude/skills/papermorph` 時，`engine.py` 自動解析本機 `Papermorph.TW/engine/`，不誤拉上游快取。
+- **Skill 覆蓋層與簡體殘留檢核**：新增 [references/core/zh-tw.md](.claude/skills/papermorph/references/core/zh-tw.md)（含源泉圓體 TW／霞鶩文楷 TC／清松手寫體 2 範本與線上 `.woff2` 指引）、[GUIDE.zh-TW.md](GUIDE.zh-TW.md) 與 `check_zhtw.py`（呼叫本機 OpenCC `s2twp_jieba.json` 檢查簡體字與中國用語，自動略過網址與日文）。
 
 ## 快速開始
 
