@@ -149,6 +149,50 @@ for lang, want in [
 ]:
     check(f"new_book voice_for({lang!r})", new_book.voice_for(lang), want)
 
+# Gemini TTS: presets, inline voice|style, foreign-voice guard, and Whisper-to-reference alignment with marks & captions.
+check("gemini preset riho", tts.resolve_gemini_voice("riho")[0], "voice_3b5y9u7904gp")
+check("gemini preset 太田梨步 has style", bool(tts.resolve_gemini_voice("太田梨步")[1]), True)
+check("gemini preset yusuke with prefix", tts.resolve_gemini_voice("gemini:yusuke")[0], "voice_qee9zsjjeh6d")
+check("gemini inline voice|style", tts.resolve_gemini_voice("voice_abc|Calm tone"), ("voice_abc", "Calm tone"))
+check("gemini explicit style overrides preset", tts.resolve_gemini_voice("riho", "Custom pace"), ("voice_3b5y9u7904gp", "Custom pace"))
+check("gemini voice with hyphen in style is not foreign",
+      tts.is_foreign_voice("voice_qee9zsjjeh6d|understandable for a 12-year-old.", "content/demo/ch01/narration.zh-TW.json"), False)
+
+g_raw = "第一章，分數的加法。[[sub]]我們一起看看 {{1/2|二分之一}} 怎麼加。"
+g_clean, g_marks, g_shown = tts.split_marks(g_raw)
+fake_whisper = {
+    "transcription": [
+        {"offsets": {"from": 100, "to": 2600}, "tokens": [
+            {"text": "第", "offsets": {"from": 100, "to": 350}},
+            {"text": "一", "offsets": {"from": 350, "to": 600}},
+            {"text": "章", "offsets": {"from": 600, "to": 900}},
+            {"text": "分", "offsets": {"from": 1100, "to": 1400}},
+            {"text": "數", "offsets": {"from": 1400, "to": 1700}},
+            {"text": "的", "offsets": {"from": 1700, "to": 1950}},
+            {"text": "加", "offsets": {"from": 1950, "to": 2250}},
+            {"text": "法", "offsets": {"from": 2250, "to": 2600}},
+        ]},
+        {"offsets": {"from": 3000, "to": 5800}, "tokens": [
+            {"text": "[_BEG_]", "offsets": {"from": 3000, "to": 3000}},
+            {"text": "我", "offsets": {"from": 3000, "to": 3250}},
+            {"text": "們", "offsets": {"from": 3250, "to": 3500}},
+            {"text": "一", "offsets": {"from": 3500, "to": 3750}},
+            {"text": "起", "offsets": {"from": 3750, "to": 4000}},
+            {"text": "看", "offsets": {"from": 4000, "to": 4250}},
+            {"text": "看", "offsets": {"from": 4250, "to": 4500}},
+            {"text": "1/2", "offsets": {"from": 4500, "to": 5100}},
+            {"text": "怎", "offsets": {"from": 5100, "to": 5350}},
+            {"text": "麼", "offsets": {"from": 5350, "to": 5550}},
+            {"text": "加", "offsets": {"from": 5550, "to": 5800}},
+        ]},
+    ]
+}
+parsed = tts.parse_whisper_json(fake_whisper)
+aligned = tts.align_to_reference(parsed, g_clean, total_dur=6.0)
+check("gemini align: [[sub]] mark lands on 我們", tts.mark_times(g_clean, g_marks, aligned), {"sub": 3.0})
+g_cues = tts.respell(tts.caption_cues(g_clean, aligned), g_shown, "demo")
+check("gemini align: captions & respell", g_cues, [[0.1, "第一章，分數的加法。"], [3.0, "我們一起看看 1/2 怎麼加。"]])
+
 if failures:
     print("\n".join(failures))
     sys.exit(1)

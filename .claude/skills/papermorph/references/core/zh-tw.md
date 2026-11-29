@@ -28,6 +28,31 @@ python3 SKILL/scripts/new_book.py lesson <book> --lang zh-TW
 - **預估片長（字數換算）**：台灣中文旁白在 `rate: "-4%"` 下約每秒 3.8–4.4 字（每分鐘約 230–260 字），在 `rate: "+4%"` 的短片節奏下約每秒 4.8–5.5 字；加上每段 `HOLD`（0.6 秒）與每題約 15 秒作答時間，即可在動筆寫稿時估算總分鐘數。
 - **BCP-47 檔名與外語字幕**：`tts.py` 與 `eleven.py` 皆支援 `narration.zh-TW.json`（`eleven.py` 會自動傳主語系 `zh` 給 `faster-whisper`）。`tts.py` 比對主語系判定外語字幕，因此台灣中文語音不會被誤標為 `forced`；若書中穿插英文、日文等外語台詞並加上 `"sub"`，仍會自動強制顯示雙語字幕（見 [core/sound.md](sound.md#captions-and-other-languages)）。
 
+### Gemini TTS
+
+若想使用 Gemini 設計音色（含 `vv-video` 已調校的角色聲線），在 `narration.zh-TW.json` 設定 `"engine": "gemini"`，直接用標準庫執行 `tts.py`（無需安裝 `edge-tts`）：
+
+```json
+{
+  "engine": "gemini",
+  "voice": "riho",
+  "beats": {
+    "intro": "第一章，分數的加法。[[sub]]我們一起看看 {{1/2|二分之一}} 怎麼加。"
+  }
+}
+```
+
+```sh
+python3 SKILL/scripts/tts.py content/<book>/ch01/narration.zh-TW.json site/<book>/ch01/audio/zh-TW
+```
+
+- **內建角色與自訂寫法**：
+  - `riho`（別名 `voice_riho`、`太田梨步`）：對應 `voice_3b5y9u7904gp` 與預設風格指示。
+  - `yusuke`（別名 `voice_yusuke`、`乃木憂助`）：對應 `voice_qee9zsjjeh6d` 與預設風格指示。
+  - 自訂音色與風格：可寫 `"voice": "voice_<id>|<風格指示>"`，或拆成 `"voice": "Kore", "style": "台灣腔教學旁白，語氣溫和自然。"`；模型預設 `gemini-3.8-flash-tts`（可於頂層或 `voices.<name>` 以 `"model"` 覆寫）。多角色同樣寫在 `"voices"` 並以 `{"speaker": "riho", "text": "..."}` 指定。
+- **呼叫路徑與金鑰**：預設（`"backend": "auto"`）優先呼叫本機 `gemini-api tts`（搜尋 `GEMINI_API_CLI`、`PATH`、`~/.local/bin/gemini-api`），找不到 CLI 時退回 Gemini Interactions HTTPS API（亦可設 `"backend": "cli"` 或 `"api"`）。金鑰自動依序讀取環境變數 `GEMINI_API_KEY`／`GOOGLE_API_KEY`、專案父層 `.env`，以及 `~/.config/papermorph/.env`。注意 `riho`／`yusuke` 等客製 `voice_<id>` 綁定建立它們的專案金鑰，若回傳 `404`，請確認已提供對應專案的 `GEMINI_API_KEY`。
+- **本機對齊與快取**：音檔合成後轉為 24 kHz MP3，並呼叫本機 Metal `whisper-cli`（讀取 `WHISPER_MODEL` 或 `~/models/` 下的 ggml 模型）搭配 OpenCC 將字詞時間戳投射回原文，產出與 Edge 完全相容的 `[[mark]]`、`cues`、`{{shown|spoken}}` 與 `.timings.json` 快取；日後微調 `[[mark]]` 或字幕顯示文字不重複消耗 Gemini 額度。若本機缺少 `whisper-cli` 或模型，會印出明確警告並退回字數比例估算。
+
 ## 繁體中文字型與手寫數學風
 
 - **引擎離線預設**：`engine.css` 與 `contents.css` 在 `<html lang="zh-TW">` / `zh-Hant` 下不發外部請求，預設優先採用本機的「霞鶩文楷 TC」（`LXGW WenKai TC`）與「芫荽」（`Iansui`），未安裝時退回系統繁中字型（內文 `"PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif`；封面與完成頁標題 `"Songti TC", "Noto Serif TC", "PMingLiU", serif`）。按鈕、作答選項與 `<kbd>` 等控制項維持清晰黑體，確保小字與觸控標籤易讀。
