@@ -149,12 +149,38 @@ for lang, want in [
 ]:
     check(f"new_book voice_for({lang!r})", new_book.voice_for(lang), want)
 
-# Gemini TTS: presets, inline voice|style, foreign-voice guard, and Whisper-to-reference alignment with marks & captions.
-check("gemini preset riho", tts.resolve_gemini_voice("riho")[0], "voice_3b5y9u7904gp")
-check("gemini preset 太田梨步 has style", bool(tts.resolve_gemini_voice("太田梨步")[1]), True)
-check("gemini preset yusuke with prefix", tts.resolve_gemini_voice("gemini:yusuke")[0], "voice_qee9zsjjeh6d")
-check("gemini inline voice|style", tts.resolve_gemini_voice("voice_abc|Calm tone"), ("voice_abc", "Calm tone"))
-check("gemini explicit style overrides preset", tts.resolve_gemini_voice("riho", "Custom pace"), ("voice_3b5y9u7904gp", "Custom pace"))
+# Gemini TTS: presets, inline voice|style, custom voices.json overrides, 404 hints, foreign-voice guard, and Whisper alignment.
+check("gemini portable preset tw-female", tts.resolve_gemini_voice("tw-female", custom_voices={})[0], "Kore")
+check("gemini portable preset tw-teacher", tts.resolve_gemini_voice("tw-teacher", custom_voices={})[0], "Kore")
+check("gemini portable preset 台灣女聲 has style", bool(tts.resolve_gemini_voice("台灣女聲", custom_voices={})[1]), True)
+check("gemini portable preset tw-male", tts.resolve_gemini_voice("tw-male", custom_voices={})[0], "Charon")
+check("gemini portable preset tw-bright", tts.resolve_gemini_voice("tw-bright", custom_voices={})[0], "Aoede")
+check("gemini preset riho", tts.resolve_gemini_voice("riho", custom_voices={})[0], "voice_3b5y9u7904gp")
+check("gemini preset 太田梨步 has style", bool(tts.resolve_gemini_voice("太田梨步", custom_voices={})[1]), True)
+check("gemini preset yusuke with prefix", tts.resolve_gemini_voice("gemini:yusuke", custom_voices={})[0], "voice_qee9zsjjeh6d")
+check("gemini inline voice|style", tts.resolve_gemini_voice("voice_abc|Calm tone", custom_voices={}), ("voice_abc", "Calm tone"))
+check("gemini explicit style overrides preset", tts.resolve_gemini_voice("riho", "Custom pace", custom_voices={}), ("voice_3b5y9u7904gp", "Custom pace"))
+check("gemini custom voices.json overrides builtin preset",
+      tts.resolve_gemini_voice("riho", custom_voices={"riho": {"voice": "voice_local999", "style": "Local style"}}),
+      ("voice_local999", "Local style"))
+check("gemini custom voices.json string voice|style",
+      tts.resolve_gemini_voice("host", custom_voices={"host": "Aoede|Warm host"}),
+      ("Aoede", "Warm host"))
+check("gemini 404 hint triggers for custom voice_id", "voices.json" in tts._gemini_404_hint("voice_abc", "HTTP status: 404"), True)
+check("gemini 404 hint silent for prebuilt voice", tts._gemini_404_hint("Kore", "HTTP status: 404"), "")
+import json as _json, os as _os2, tempfile as _tf2
+with _tf2.TemporaryDirectory() as _vdir:
+    _vf = Path(_vdir) / "voices.json"
+    _vf.write_text(_json.dumps({"gemini": {"riho": {"voice": "voice_override", "style": "My style"}}}), encoding="utf-8")
+    _prev = _os2.environ.get("PAPERMORPH_VOICES")
+    _os2.environ["PAPERMORPH_VOICES"] = str(_vf)
+    try:
+        check("gemini PAPERMORPH_VOICES file override", tts.resolve_gemini_voice("riho"), ("voice_override", "My style"))
+    finally:
+        if _prev is None:
+            _os2.environ.pop("PAPERMORPH_VOICES", None)
+        else:
+            _os2.environ["PAPERMORPH_VOICES"] = _prev
 check("gemini voice with hyphen in style is not foreign",
       tts.is_foreign_voice("voice_qee9zsjjeh6d|understandable for a 12-year-old.", "content/demo/ch01/narration.zh-TW.json"), False)
 

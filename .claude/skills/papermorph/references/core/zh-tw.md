@@ -30,12 +30,12 @@ python3 SKILL/scripts/new_book.py lesson <book> --lang zh-TW
 
 ### Gemini TTS
 
-若想使用 Gemini 設計音色（含 `vv-video` 已調校的角色聲線），在 `narration.zh-TW.json` 設定 `"engine": "gemini"`，直接用標準庫執行 `tts.py`（無需安裝 `edge-tts`）：
+若想使用 Gemini TTS（支援任何 API key 皆可用的通用系統音色，也支援專案客製 `voice_<id>` 如 `vv-video` 角色），在 `narration.zh-TW.json` 設定 `"engine": "gemini"`，直接用標準庫執行 `tts.py`（無需安裝 `edge-tts`）：
 
 ```json
 {
   "engine": "gemini",
-  "voice": "riho",
+  "voice": "tw-female",
   "beats": {
     "intro": "第一章，分數的加法。[[sub]]我們一起看看 {{1/2|二分之一}} 怎麼加。"
   }
@@ -46,11 +46,29 @@ python3 SKILL/scripts/new_book.py lesson <book> --lang zh-TW
 python3 SKILL/scripts/tts.py content/<book>/ch01/narration.zh-TW.json site/<book>/ch01/audio/zh-TW
 ```
 
-- **內建角色與自訂寫法**：
-  - `riho`（別名 `voice_riho`、`太田梨步`）：對應 `voice_3b5y9u7904gp` 與預設風格指示。
-  - `yusuke`（別名 `voice_yusuke`、`乃木憂助`）：對應 `voice_qee9zsjjeh6d` 與預設風格指示。
-  - 自訂音色與風格：可寫 `"voice": "voice_<id>|<風格指示>"`，或拆成 `"voice": "Kore", "style": "台灣腔教學旁白，語氣溫和自然。"`；模型預設 `gemini-3.8-flash-tts`（可於頂層或 `voices.<name>` 以 `"model"` 覆寫）。多角色同樣寫在 `"voices"` 並以 `{"speaker": "riho", "text": "..."}` 指定。
-- **呼叫路徑與金鑰**：預設（`"backend": "auto"`）優先呼叫本機 `gemini-api tts`（搜尋 `GEMINI_API_CLI`、`PATH`、`~/.local/bin/gemini-api`），找不到 CLI 時退回 Gemini Interactions HTTPS API（亦可設 `"backend": "cli"` 或 `"api"`）。金鑰自動依序讀取環境變數 `GEMINI_API_KEY`／`GOOGLE_API_KEY`、專案父層 `.env`，以及 `~/.config/papermorph/.env`。注意 `riho`／`yusuke` 等客製 `voice_<id>` 綁定建立它們的專案金鑰，若回傳 `404`，請確認已提供對應專案的 `GEMINI_API_KEY`。
+- **通用系統音色預設（不綁專案，任何 `GEMINI_API_KEY` 皆可直接呼叫）**：
+
+| 別名 | 底層系統音色 | 風格定位 |
+|---|---|---|
+| `tw-female`（別名 `tw-teacher`、`台灣女聲`、`台灣老師`） | `Kore` | 溫和清晰的台灣腔教學旁白 |
+| `tw-male`（別名 `台灣男聲`） | `Charon` | 沉穩清晰的台灣腔男聲旁白 |
+| `tw-bright`（別名 `台灣輕快`） | `Aoede` | 輕快親切的台灣腔說書／繪本旁白 |
+
+- **專案客製音色與自訂別名設定**：
+  - 內建 `vv-video` 角色：`riho`（別名 `voice_riho`、`太田梨步` → `voice_3b5y9u7904gp`）、`yusuke`（別名 `voice_yusuke`、`乃木憂助` → `voice_qee9zsjjeh6d`）。
+  - 本機自訂別名設定：`tts.py` 會優先讀取 `PAPERMORPH_VOICES` 環境變數、`~/.config/papermorph/voices.json`（並相容 `~/.config/video-explainer-tw/voices.json`），可在不修改 repo 或各書 `narration.zh-TW.json` 的前提下，把角色別名覆寫為自己專案以 `gemini-api voices create` 建立的 `voice_<id>` 或任何系統音色：
+
+    ```json
+    {
+      "gemini": {
+        "riho": { "voice": "voice_your_project_id", "style": "Speak verbatim in Mandarin Chinese (Taiwan)..." },
+        "host": "Aoede|Warm, clear Taiwan Mandarin host."
+      }
+    }
+    ```
+
+  - 單次覆寫寫法：可直接寫 `"voice": "voice_<id>|<風格指示>"` 或 `"voice": "Kore", "style": "..."`；模型預設 `gemini-3.8-flash-tts`（可於頂層或 `voices.<name>` 以 `"model"` 覆寫）。多角色同樣寫在 `"voices"` 並以 `{"speaker": "tw-female", "text": "..."}` 指定。
+- **呼叫路徑與金鑰**：預設（`"backend": "auto"`）優先呼叫本機 `gemini-api tts`（搜尋 `GEMINI_API_CLI`、`PATH`、`~/.local/bin/gemini-api`），找不到 CLI 時退回 Gemini Interactions HTTPS API（亦可設 `"backend": "cli"` 或 `"api"`）。金鑰自動依序讀取環境變數 `GEMINI_API_KEY`／`GOOGLE_API_KEY`、專案父層 `.env`，以及 `~/.config/papermorph/.env`。若客製 `voice_<id>` 回傳 `404`，代表該音色不屬於目前金鑰對應的專案，可將正確金鑰放進 `~/.config/papermorph/.env`、在 `~/.config/papermorph/voices.json` 重映別名，或改用不綁專案的 `tw-female`／`tw-male`／`tw-bright`。
 - **本機對齊與快取**：音檔合成後轉為 24 kHz MP3，並呼叫本機 Metal `whisper-cli`（讀取 `WHISPER_MODEL` 或 `~/models/` 下的 ggml 模型）搭配 OpenCC 將字詞時間戳投射回原文，產出與 Edge 完全相容的 `[[mark]]`、`cues`、`{{shown|spoken}}` 與 `.timings.json` 快取；日後微調 `[[mark]]` 或字幕顯示文字不重複消耗 Gemini 額度。若本機缺少 `whisper-cli` 或模型，會印出明確警告並退回字數比例估算。
 
 ## 繁體中文字型與手寫數學風
